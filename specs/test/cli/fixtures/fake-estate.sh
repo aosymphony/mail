@@ -1,17 +1,21 @@
 #!/usr/bin/env bash
 # THE SCENARIOS' FAKE ESTATE — nothing leaves the loopback:
 #   - a name server stand-in (UDP) answering the zones of state.json: example.net
-#     (MX mx.example.net → 127.0.0.1, SPF v=spf1 -all), nomail.example.net (null MX);
+#     (MX mx.example.net → 127.0.0.1, SPF v=spf1 -all, relay.example.net →
+#     127.0.0.1 with its reverse name), nomail.example.net (null MX);
 #   - the ClouDNS API stand-in over the same state (dnsm writes the records there);
 #   - two SMTP stand-ins: the exchanger of example.net (mx/) and a provider's
 #     smarthost (provider/), each keeping what it takes as files;
 #   - the relay's settings: $AO_HOME/config/mail/mail.env (the listener and the
 #     health address on free loopback ports, the resolver and the MX port the
-#     stand-ins', the HELO name relay.example.net), dnsm.yaml for dnsm.
+#     stand-ins', the HELO name relay.example.net, the port-25 probe at
+#     example.net's exchanger, no bounce notices), dnsm.yaml for dnsm;
+#   - a safe stand-in, <dir>/aoex-safe, keeping secrets under $SAFE_STANDIN_DIR
+#     (the scenarios point AO_SAFE_BIN at it: never the estate's OpenBao).
 #
 #   fake-estate.sh start <dir>   <dir> receives dns-port, api-port, mx-port,
 #                                provider-port, submit-port, health-port, mx/,
-#                                provider/, pids
+#                                provider/, aoex-safe, pids
 #   fake-estate.sh stop <dir>    stops exactly those processes (and a relay
 #                                started into <dir>/relay-pid)
 #
@@ -36,9 +40,13 @@ start)
  },
  "nomail.example.net": {
   "1101": {"id": "1101", "type": "MX", "host": "", "record": ".", "priority": "0", "ttl": "3600", "status": 1}
+ },
+ "127.in-addr.arpa": {
+  "1201": {"id": "1201", "type": "PTR", "host": "1.0.0", "record": "relay.example.net", "ttl": "3600", "status": 1}
  }}}
 JSON
   : > "$dir/api.log"; : > "$dir/pids"
+  cp "$here/standins/aoex-safe" "$dir/aoex-safe"; chmod 755 "$dir/aoex-safe"
   setsid python3 "$here/standins/cloudns-api.py" --state "$dir/state.json" --port-file "$dir/api-port" --user ao-dnsm-test --password-file "$dir/secrets/cloudns-auth-password" --log "$dir/api.log" > "$dir/api.out" 2>&1 < /dev/null &
   echo $! >> "$dir/pids"
   setsid python3 "$here/standins/dns-standin.py" --state "$dir/state.json" --port-file "$dir/dns-port" > "$dir/dns.out" 2>&1 < /dev/null &
@@ -60,6 +68,8 @@ AO_MAIL_RESOLVER=127.0.0.1:$(cat "$dir/dns-port")
 AO_MAIL_MX_PORT=$(cat "$dir/mx-port")
 AO_MAIL_HELO=relay.example.net
 AO_MAIL_TIMEOUT=5
+AO_MAIL_PROBE_DOMAIN=example.net
+AO_MAIL_BOUNCE_TO=none
 ENV
   cat > "$AO_HOME/config/dnsm/dnsm.yaml" <<YAML
 providers:

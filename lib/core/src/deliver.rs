@@ -139,6 +139,9 @@ impl Deliverer {
     /// One attempt at `q`'s pending recipients; the message's state saved
     /// (or the message removed when delivered); an audit line.
     pub fn attempt(&self, q: &mut Queued) -> Outcome {
+        if !Delivery::exists(&self.settings.config_file) {
+            return self.settle(q, &[], Some(Failure::temp("no delivery is set yet — `aoex mail set delivery`")), Mode::Provider);
+        }
         let d = match Delivery::load(&self.settings.config_file) {
             Ok(d) => d,
             Err(e) => return self.settle(q, &[], Some(Failure::temp(format!("the delivery file: {e}"))), Mode::Direct),

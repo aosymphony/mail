@@ -26,6 +26,8 @@ pub mod deliver;
 pub mod dkim;
 pub mod dns;
 pub mod health;
+pub mod keystore;
+pub mod prereq;
 pub mod queue;
 pub mod records;
 pub mod serve;

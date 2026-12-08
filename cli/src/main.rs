@@ -133,10 +133,15 @@ fn dry_run_help() -> &'static str {
 enum SetCmd {
     /// How the relay delivers: direct (to the recipients' exchangers) or provider (a smarthost) — the delivery file, as a whole.
     ///
-    /// direct: the exchangers by the MX lookup, STARTTLS opportunistic (or
-    /// required), a rate per recipient domain, DKIM-signed when
-    /// --dkim-domain and --dkim-selector name a signer (the key is generated
-    /// under $AO_DATA/mail/dkim on first use, or --dkim-key-ref names one).
+    /// No delivery set = provider mode without a smarthost: nothing leaves.
+    /// direct (the alternative to a provider): the exchangers by the MX
+    /// lookup, STARTTLS opportunistic (or required), a rate per recipient
+    /// domain, DKIM-signed when --dkim-domain and --dkim-selector name a
+    /// signer — the key is generated and kept in safe
+    /// (safe://bao/kv/ao/mail/dkim/<domain>/<selector>#private_key), in a
+    /// 0600 file under $AO_DATA/mail/dkim only while safe is unavailable
+    /// (MAIL1014W), or --dkim-key-ref names one; missing prerequisites of
+    /// direct delivery (outbound 25, PTR, SPF) are warned about (MAIL1015W).
     /// provider: --provider mailersend fills host, port and STARTTLS; any
     /// other SMTP server by --host/--port; the login --smtp-user and its
     /// password --password-ref safe://… only (resolved at send time, never
@@ -183,10 +188,10 @@ enum SetCmd {
         /// The DKIM selector (s=): the key's record is <selector>._domainkey.<domain>; empty = no signature.
         #[arg(long = "dkim-selector", value_name = "DKIM_SELECTOR", default_value = "")]
         dkim_selector: String,
-        /// The DKIM private key by reference (PKCS#8 PEM); empty = the key the relay generates under $AO_DATA/mail/dkim.
+        /// The DKIM private key by reference (PKCS#8 PEM); empty = the key the relay generates and keeps in safe (a file under $AO_DATA/mail/dkim while safe is unavailable).
         #[arg(long = "dkim-key-ref", value_name = "DKIM_KEY_REF", default_value = "")]
         dkim_key_ref: String,
-        #[arg(long = "dry-run", value_name = "DRY_RUN", num_args = 0..=1, default_missing_value = "true", action = clap::ArgAction::Set, default_value_t = false, help = "true = say what would be set (and the key it would generate), change nothing; false (the default) = set it")]
+        #[arg(long = "dry-run", value_name = "DRY_RUN", num_args = 0..=1, default_missing_value = "true", action = clap::ArgAction::Set, default_value_t = false, help = "true = say what would be set (and where the DKIM key would be kept), change nothing; false (the default) = set it")]
         dry_run: bool,
         /// text for a person, json for a program, yaml.
         #[arg(long, value_enum, value_name = "OUTPUT", default_value = "text")]
@@ -232,10 +237,14 @@ enum ShowCmd {
         #[arg(long, value_enum, value_name = "OUTPUT", default_value = "text")]
         output: Output,
     },
-    /// The relay: is the daemon running (its health answer), where it listens, the delivery mode, the queue's numbers, the last delivery.
+    /// The relay: is the daemon running (its health answer), where it listens, the delivery mode, the queue's numbers, the last delivery, where the DKIM key is, and which prerequisites of direct delivery are missing.
     ///
-    /// Read only. Exit 0 when the relay answers ready; 1 when it does not
-    /// (the rest is still shown).
+    /// Read only. The direct prerequisites: outbound-25 (an exchanger of
+    /// mail.probe-domain greets this node on port 25 — connect, EHLO, QUIT,
+    /// never a message), ptr (mail.helo's addresses reverse to it), spf
+    /// (the sender domain's SPF names the node). The DKIM key: in safe, or
+    /// a fallback file (safe was unavailable). Exit 0 when the relay
+    /// answers ready; 1 when it does not (the rest is still shown).
     #[command(after_long_help = "Examples:\n  aoex mail show status\n  aoex mail show status --output json")]
     Status {
         /// text for a person, json for a program, yaml.

@@ -2,13 +2,13 @@
 .el .ds Aq '
 .TH aoex-mail-show-status 1  "aoex-mail-show-status " 
 .SH NAME
-aoex\-mail\-show\-status \- The relay: is the daemon running (its health answer), where it listens, the delivery mode, the queue\*(Aqs numbers, the last delivery
+aoex\-mail\-show\-status \- The relay: is the daemon running (its health answer), where it listens, the delivery mode, the queue\*(Aqs numbers, the last delivery, where the DKIM key is, and which prerequisites of direct delivery are missing
 .SH SYNOPSIS
 \fBaoex\-mail\-show\-status\fR [\fB\-\-output\fR] [\fB\-h\fR|\fB\-\-help\fR] 
 .SH DESCRIPTION
-The relay: is the daemon running (its health answer), where it listens, the delivery mode, the queue\*(Aqs numbers, the last delivery.
+The relay: is the daemon running (its health answer), where it listens, the delivery mode, the queue\*(Aqs numbers, the last delivery, where the DKIM key is, and which prerequisites of direct delivery are missing.
 .PP
-Read only. Exit 0 when the relay answers ready; 1 when it does not (the rest is still shown).
+Read only. The direct prerequisites: outbound\-25 (an exchanger of mail.probe\-domain greets this node on port 25 — connect, EHLO, QUIT, never a message), ptr (mail.helo\*(Aqs addresses reverse to it), spf (the sender domain\*(Aqs SPF names the node). The DKIM key: in safe, or a fallback file (safe was unavailable). Exit 0 when the relay answers ready; 1 when it does not (the rest is still shown).
 .SH OPTIONS
 .TP
 \fB\-\-output\fR \fI<OUTPUT>\fR [default: text]

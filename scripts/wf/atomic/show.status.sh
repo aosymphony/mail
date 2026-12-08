@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # show status.sh — standalone shell form of ../../../specs/run/wf/atomic/show.status.yaml.
 # The relay: is the daemon running (its health answer), where it
-# listens, the delivery mode, the queue's numbers, the last delivery
+# listens, the delivery mode, the queue's numbers, the last delivery,
+# where the DKIM key is, and which prerequisites of direct delivery
+# are missing
 # 1 step(s).
 # Optional (--flag, or environment variable): --workflow, --workload,
 # --output, --time-limit, --memory-limit

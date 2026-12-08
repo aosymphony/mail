@@ -4,8 +4,10 @@
 
 - Submission: plain SMTP on the loopback and, when the node's own address is added, the AO node network (192.168.201.0/24); every other client is answered 554 at connect. No login, no TLS on submission, never an open relay.
 - The queue: `$AO_DATA/mail/queue` — two 0600 files per message (the message and its envelope), synced and renamed before the client hears 250.
-- Retries 1 min, 5 min, 15 min, 30 min, 1 h, 2 h, then every 4 h; a message older than `mail.expiry` (48 h) fails; a failed message is kept in `$AO_DATA/mail/failed`, and a bounce notice goes to `mail.bounce-to` when one is set.
-- Direct delivery: the recipient domain's MX (implicit MX, null MX refused), STARTTLS opportunistic or required, DKIM rsa-sha256 relaxed/relaxed with the relay's key, a rate per recipient domain.
+- Retries 1 min, 5 min, 15 min, 30 min, 1 h, 2 h, then every 4 h; a message older than `mail.expiry` (48 h) fails; a failed message is kept in `$AO_DATA/mail/failed`, and a bounce notice goes to `mail.bounce-to` (default `aoops@aomation.de`; `none` = no notice).
+- Two modes: provider (the default) and direct; with no delivery set nothing leaves and messages wait.
+- Direct delivery, the alternative to the provider: the recipient domain's MX (implicit MX, null MX refused), STARTTLS opportunistic or required, DKIM rsa-sha256 relaxed/relaxed with the relay's key, a rate per recipient domain; its prerequisites (outbound port 25, PTR, SPF naming the node) are checked by `show status`.
+- The DKIM key is kept in OpenBao (`safe://bao/kv/ao/mail/dkim/<domain>/<selector>#private_key`); a 0600 file under `$AO_DATA/mail/dkim` only while safe is unavailable.
 - Provider delivery: one smarthost (`--provider mailersend` fills smtp.mailersend.net:587 STARTTLS); AUTH only over TLS; the password is a `safe://` reference resolved at every attempt — never in a file, a log, an audit line or a message.
 - The audit (`$AO_DATA/mail/audit.jsonl`, hash-chained, 0600) and the daemon's JSON log hold ids, domains and counts — never a local part, a subject, a body, a link or a token.
 - The sender domain's DNS records (DKIM, SPF, DMARC; PTR and the provider's own by hand) are said by `show dns` and written through dnsm by `apply dns`.

@@ -19,6 +19,8 @@ sandbox:
     AO_HOME: $CASE_TMP/appl
     AO_DATA: $CASE_TMP/data
     HOME: $CASE_TMP/user
+    AO_SAFE_BIN: $CASE_TMP/work/fake/aoex-safe
+    SAFE_STANDIN_DIR: $CASE_TMP/work/fake/safe
 tier: single-fake
 audience: quick
 kinds: [cli, unit, integration]

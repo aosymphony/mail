@@ -41,7 +41,9 @@ aoex mail set delivery --mode direct|provider [--provider mailersend|smtp] [--ho
 - Provider mode: `--provider mailersend` fills host, port and STARTTLS; `--provider smtp` needs `--host`; `--port 0` = the profile's or 587 (465 with `--ssl true`).
 - `--password-ref` takes a `safe://` reference only; a value is refused (MAIL1002E) and never echoed.
 - Direct mode: `--tls` (opportunistic) and `--rate-per-domain` (30 a minute); provider flags are refused there.
-- `--dkim-domain` and `--dkim-selector` go together (both or neither): without `--dkim-key-ref` a 2048-bit RSA key is generated at `$AO_DATA/mail/dkim/<domain>.<selector>.pem` (0600) when none is there.
+- `--dkim-domain` and `--dkim-selector` go together (both or neither): without `--dkim-key-ref` a 2048-bit RSA key is generated and stored in safe at `safe://bao/kv/ao/mail/dkim/<domain>/<selector>#private_key` (the one already there is kept).
+- Safe unavailable: the key goes to `$AO_DATA/mail/dkim/<domain>.<selector>.pem` (0600) with MAIL1014W; `set delivery` again moves it into safe and removes the file.
+- `--mode direct` checks direct delivery's prerequisites (as `show status`) and warns MAIL1015W naming the missing ones.
 - Writes `$AO_HOME/config/mail/mail.yaml` (0640); the running relay reads it at its next delivery.
 
 ## show delivery
@@ -51,7 +53,7 @@ aoex mail show delivery [--output …]
 ```
 
 - The mode, the smarthost or direct mode's TLS and rate, the login (the password as its reference), the DKIM signer and whether its key is there.
-- No delivery file: direct, said as the default.
+- No delivery file: provider without a smarthost, said as the default — nothing leaves until `set delivery`.
 
 ## show queue
 
@@ -78,7 +80,10 @@ aoex mail show dns --domain D [--output …]
 aoex mail show status [--output …]
 ```
 
-- The relay: whether the submission address answers, the health answer, the mode, the last delivery's outcome and time (state.json), the queue counts.
+- The relay: whether the submission address answers, the health answer, the mode (and whether a delivery is set), the last delivery's outcome and time (state.json), the queue counts, where bounce notices go.
+- The DKIM key: in safe (and whether it resolves now) or in the fallback file (safe was unavailable when it was made).
+- Direct delivery's prerequisites, each ok or MISSING: `outbound-25` (an exchanger of `mail.probe-domain` greets this node on port 25: connect, EHLO, QUIT — never a message), `ptr` (the addresses of `mail.helo` reverse to it), `spf` (the sender domain's SPF names `a:<helo>` or the node's addresses).
+- JSON: `delivery_set`, `bounce_to`, `dkim_key{store, ref|path}`, `direct{ready, checks[{name, ok, said}]}` besides the relay's fields.
 - Exit 1 when the relay does not answer or is not ready.
 
 ## test delivery

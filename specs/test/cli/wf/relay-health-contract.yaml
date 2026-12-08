@@ -21,13 +21,15 @@ sandbox:
     AO_HOME: $CASE_TMP/appl
     AO_DATA: $CASE_TMP/data
     HOME: $CASE_TMP/user
+    AO_SAFE_BIN: $CASE_TMP/work/fake/aoex-safe
+    SAFE_STANDIN_DIR: $CASE_TMP/work/fake/safe
 tier: single-fake
 audience: quick
 kinds: [cli, unit, integration, stress]
 tasks:
 - name: start-the-fake-estate-and-the-relay
   command: >-
-    set -e; mkdir -p "${WORK}" "${HOME}"; bash "${REPO}/specs/test/cli/fixtures/fake-estate.sh" start "${WORK}/fake";
+    set -e; mkdir -p "${WORK}" "${HOME}"; bash "${REPO}/specs/test/cli/fixtures/fake-estate.sh" start "${WORK}/fake"; aoex mail set delivery --mode direct > /dev/null 2>&1;
     setsid aoex mail serve > "${WORK}/relay.log" 2>&1 < /dev/null & echo $! > "${WORK}/fake/relay-pid";
     for _ in $(seq 100); do aoex mail show status > /dev/null 2>&1 && break; sleep 0.1; done; aoex mail show status
 - name: three-health-answers

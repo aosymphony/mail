@@ -25,8 +25,8 @@ variables:
   RATE_PER_DOMAIN: '30'  # Direct mode: messages per minute to one recipient domain; the rest wait
   DKIM_DOMAIN: ''  # The DKIM signing domain (d=); empty = no signature
   DKIM_SELECTOR: ''  # The DKIM selector (s=): the key's record is <selector>._domainkey.<domain>; empty = no signature
-  DKIM_KEY_REF: ''  # The DKIM private key by reference (PKCS#8 PEM); empty = the key the relay generates under $AO_DATA/mail/dkim
-  DRY_RUN: 'false'  # true = say what would be set (and the key it would generate), change nothing; false (the default) = set it — true | false
+  DKIM_KEY_REF: ''  # The DKIM private key by reference (PKCS#8 PEM); empty = the key the relay generates and keeps in safe (a file under $AO_DATA/mail/dkim while safe is unavailable)
+  DRY_RUN: 'false'  # true = say what would be set (and where the DKIM key would be kept), change nothing; false (the default) = set it — true | false
   OUTPUT: 'text'  # text for a person, json for a program, yaml — text | json | yaml
   TIME_LIMIT: ''  # the step's time limit (90s, 30m, 2h); empty = none — wlen ends the step at it
   MEMORY_LIMIT: ''  # the step's memory limit (512MiB, 8GiB); empty = none

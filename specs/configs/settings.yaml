@@ -107,14 +107,29 @@ settings:
     env: AO_MAIL_BOUNCE_TO
     label: bounce notices to
     type: string
-    default: ""
+    default: aoops@aomation.de
     help: >-
       The address a failed message's notice goes to (its id, the
-      domains, the reason — never the message). Empty = none: a failed
-      message is kept in $AO_DATA/mail/failed and shown by `aoex mail
-      show queue --state failed` (noreply senders have no mailbox to
-      bounce to).
+      domains, the reason — never the message): the AO operators'
+      mailbox aoops@aomation.de by default (aomation.net has a null MX
+      and receives nothing). `none` = no notice: a failed message is
+      kept in $AO_DATA/mail/failed and shown by `aoex mail show queue
+      --state failed` either way.
     applies: [next-command, "restart:ao-mail.service"]
+  - key: mail.probe-domain
+    group: connections
+    scope: estate
+    store: env-file
+    file: config/mail/mail.env
+    env: AO_MAIL_PROBE_DOMAIN
+    label: port-25 probe domain
+    type: string
+    default: gmail.com
+    help: >-
+      The domain whose exchanger `aoex mail show status` connects to on
+      port 25 to learn whether this node may deliver directly (connect,
+      greeting, EHLO, QUIT — never a message).
+    applies: [next-command]
   - key: mail.helo
     group: connections
     scope: estate

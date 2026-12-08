@@ -7,6 +7,7 @@ use std::time::Duration;
 use mail_core::addr::Addr;
 use mail_core::config::{profile, Delivery, Direct, Dkim, Mode, Paths, Settings, Smarthost, TlsRule};
 use mail_core::deliver::{key_path, Deliverer};
+use mail_core::keystore::{self, KeyStore, Placed};
 use mail_core::queue::{now, Queued, RcptState, State, Store};
 use serde_json::{json, Value};
 
@@ -109,7 +110,7 @@ fn dkim_key_where(env: &Env, d: &Delivery) -> String {
 }
 
 fn delivery_text(env: &Env, d: &Delivery) -> String {
-    let mut t = vec![format!("delivery   {}{}", d.mode.word(), if Delivery::exists(&env.settings.config_file) { "" } else { " (no delivery file yet: the default)" })];
+    let mut t = vec![format!("delivery   {}{}", d.mode.word(), if Delivery::exists(&env.settings.config_file) { "" } else { " (no delivery set yet: nothing leaves until `aoex mail set delivery`)" })];
     match (&d.mode, &d.provider) {
         (Mode::Provider, Some(p)) => {
             t.push(format!(
@@ -186,30 +187,53 @@ pub fn set_delivery(env: &Env, a: SetDelivery, dry_run: bool, output: Output) ->
         dkim: Dkim { domain: a.dkim_domain.to_ascii_lowercase(), selector: a.dkim_selector.clone(), key_ref: a.dkim_key_ref.clone() },
     };
     d.check().map_err(|e| refuse(&e))?;
-    let key = (!d.dkim.domain.is_empty() && d.dkim.key_ref.is_empty()).then(|| key_path(&env.paths, &d.dkim.domain, &d.dkim.selector));
-    let new_key = key.as_ref().is_some_and(|k| !k.exists());
+    let mut d = d;
+    let place_key = !d.dkim.domain.is_empty() && d.dkim.key_ref.is_empty();
     if dry_run {
-        let v = json!({"dry_run": true, "would_set": delivery_json(env, &d), "would_generate_key": if new_key { key.as_ref().map(|k| k.display().to_string()) } else { None }});
+        let would = place_key.then(|| mail_core::config::dkim_safe_ref(&d.dkim.domain, &d.dkim.selector));
+        let v = json!({"dry_run": true, "would_set": delivery_json(env, &d), "would_store_key": would});
         let text = format!(
             "{}\n{}{}",
             msg(8120, &[("command", "set delivery"), ("summary", &format!("the delivery file {} would say", env.settings.config_file.display()))]),
             delivery_text(env, &d),
-            if new_key { format!("\na DKIM key would be generated: {}", key.as_ref().unwrap().display()) } else { String::new() }
+            match &would {
+                Some(r) => format!("\nthe DKIM key would be kept in safe at {r} (generated unless it is there; a file under {} only when safe is unavailable)", env.paths.dkim_dir().display()),
+                None => String::new(),
+            }
         );
         out(output, &v, &text);
         return Ok(ExitCode::SUCCESS);
     }
-    if let (true, Some(k)) = (new_key, &key) {
-        let der = mail_core::dkim::generate().map_err(|e| refuse(&e))?;
-        mail_core::queue::write_atomic(k, mail_core::dkim::pem(&der).as_bytes(), 0o600).map_err(|e| refuse(&format!("{}: {e}", k.display())))?;
+    let mut key_note = Value::Null;
+    if place_key {
+        match keystore::place(&env.paths, &d.dkim.domain, &d.dkim.selector).map_err(|e| refuse(&e))? {
+            Placed::InSafe(r) => {
+                d.dkim.key_ref = r.clone();
+                key_note = json!({"store": "safe", "ref": r, "generated": false});
+            }
+            Placed::StoredInSafe { reference, generated, moved_file } => {
+                d.dkim.key_ref = reference.clone();
+                key_note = json!({"store": "safe", "ref": reference, "generated": generated, "moved_from_file": moved_file});
+            }
+            Placed::InFile { path, generated, why } => {
+                eprintln!("{}", msg(1014, &[("path", &path.display().to_string()), ("reason", &mail_core::addr::redact(&why))]));
+                key_note = json!({"store": "file", "path": path.display().to_string(), "generated": generated});
+            }
+        }
     }
-    if d.dkim.domain.is_empty() || !d.dkim.key_ref.is_empty() || key.is_some() {
-        mail_core::deliver::dkim_key(&env.paths, &d).map_err(|e| refuse(&e))?;
-    }
+    mail_core::deliver::dkim_key(&env.paths, &d).map_err(|e| refuse(&e))?;
     d.save(&env.settings.config_file).map_err(|e| refuse(&e))?;
-    env.audit(json!({"at": mail_core::audit::now(), "by": mail_core::audit::account(), "action": "delivery-set", "mode": d.mode.word(), "provider": d.provider.as_ref().map(|p| p.host.clone()), "dkim": d.dkim.domain, "key_generated": new_key}));
+    env.audit(json!({"at": mail_core::audit::now(), "by": mail_core::audit::account(), "action": "delivery-set", "mode": d.mode.word(), "provider": d.provider.as_ref().map(|p| p.host.clone()), "dkim": d.dkim.domain, "key": key_note.get("store").cloned().unwrap_or(Value::Null), "key_generated": key_note.get("generated").cloned().unwrap_or(Value::Bool(false))}));
+    if d.mode == Mode::Direct {
+        let missing: Vec<String> = mail_core::prereq::direct(&env.settings, &d).into_iter().filter(|c| !c.ok).map(|c| format!("{}: {}", c.name, c.said)).collect();
+        if !missing.is_empty() {
+            eprintln!("{}", msg(1015, &[("missing", &missing.join("; "))]));
+        }
+    }
     let text = format!("{}\n{}", msg(1003, &[("mode", d.mode.word())]), delivery_text(env, &d));
-    out(output, &delivery_json(env, &d), &text);
+    let mut v = delivery_json(env, &d);
+    v["key_placed"] = key_note;
+    out(output, &v, &text);
     Ok(ExitCode::SUCCESS)
 }
 
@@ -383,6 +407,17 @@ pub fn show_status(env: &Env, output: Output) -> Result<ExitCode, Fail> {
     let listening = mail_core::smtp_client::probe(&addrs, &env.settings.helo, Duration::from_secs(3));
     let state: Value = std::fs::read(env.paths.state_file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null);
     let ready = listening.is_ok() && health.as_ref().is_none_or(|h| h["code"] == 200);
+    let set = Delivery::exists(&env.settings.config_file);
+    let checks = d.as_ref().map(|d| mail_core::prereq::direct(&env.settings, d)).unwrap_or_default();
+    let direct_ready = !checks.is_empty() && checks.iter().all(|c| c.ok);
+    let key = d.as_ref().map(|d| KeyStore::of(&env.paths, d)).unwrap_or(KeyStore::None);
+    let key_v = match &key {
+        KeyStore::None => json!({"store": "none"}),
+        KeyStore::Safe(r) => {
+            json!({"store": "safe", "ref": r, "resolves": keystore::resolves(r, "mail show status").map_err(|e| mail_core::addr::redact(&e)).err().map_or(Value::Bool(true), Value::String)})
+        }
+        KeyStore::File(p) => json!({"store": "file", "path": p.display().to_string(), "note": "safe was unavailable when the key was made — `aoex mail set delivery` again moves it into safe"}),
+    };
     let v = json!({
         "running": listening.is_ok(),
         "ready": ready,
@@ -393,6 +428,10 @@ pub fn show_status(env: &Env, output: Output) -> Result<ExitCode, Fail> {
         "delivery_error": d.as_ref().err(),
         "queue": {"queued": count(State::Queued), "deferred": count(State::Deferred), "failed": count(State::Failed)},
         "daemon": state,
+        "delivery_set": set,
+        "bounce_to": env.settings.bounce_to,
+        "direct": {"ready": direct_ready, "checks": checks},
+        "dkim_key": key_v,
     });
     let mut t = vec![
         format!(
@@ -411,7 +450,37 @@ pub fn show_status(env: &Env, output: Output) -> Result<ExitCode, Fail> {
             }
         ),
         format!("queue      {} queued, {} deferred, {} failed", count(State::Queued), count(State::Deferred), count(State::Failed)),
+        format!(
+            "bounces    {}",
+            if env.settings.bounce_to.is_empty() {
+                "none (mail.bounce-to none)".to_string()
+            } else {
+                mail_core::addr::Addr::parse(&env.settings.bounce_to).map(|a| a.shown()).unwrap_or_else(|_| env.settings.bounce_to.clone())
+            }
+        ),
+        format!(
+            "dkim key   {}",
+            match &key_v["store"].as_str() {
+                Some("safe") => format!("in safe at {}{}", key_v["ref"].as_str().unwrap_or(""), key_v["resolves"].as_str().map(|e| format!(" — does not resolve now: {e}")).unwrap_or_default()),
+                Some("file") => format!("a file {} — {}", key_v["path"].as_str().unwrap_or(""), key_v["note"].as_str().unwrap_or("")),
+                _ => "none (no DKIM signer)".to_string(),
+            }
+        ),
+        format!(
+            "direct     {}",
+            if direct_ready {
+                "ready — its prerequisites hold".to_string()
+            } else {
+                format!("not ready — {} missing", checks.iter().filter(|c| !c.ok).map(|c| c.name).collect::<Vec<_>>().join(", "))
+            }
+        ),
     ];
+    for c in &checks {
+        t.push(format!("  {:<12} {} {}", c.name, if c.ok { "ok     " } else { "MISSING" }, c.said));
+    }
+    if !set {
+        t.push("NOTE       no delivery is set: messages wait — `aoex mail set delivery --mode provider --provider mailersend …` (or --mode direct once its prerequisites hold)".into());
+    }
     if let Some(l) = state.get("last").filter(|l| !l.is_null()) {
         t.push(format!("last       {} {} {} ({})", l["at"].as_str().unwrap_or(""), l["action"].as_str().unwrap_or(""), l["id"].as_str().unwrap_or(""), l["domains"]));
     }

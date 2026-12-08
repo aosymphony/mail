@@ -17,6 +17,7 @@ pub const T_CNAME: u16 = 5;
 pub const T_MX: u16 = 15;
 pub const T_TXT: u16 = 16;
 pub const T_AAAA: u16 = 28;
+pub const T_PTR: u16 = 12;
 
 /// What a lookup answered.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,6 +35,8 @@ pub enum Rdata {
     Mx(u16, String),
     Ip(IpAddr),
     Txt(String),
+    /// A PTR (or other name) record's target, without the final dot.
+    Name(String),
 }
 
 /// Where the exchangers of a domain are.
@@ -160,6 +163,25 @@ impl Resolver {
     }
 
     /// The TXT records of `name` (each record's strings joined).
+    /// The reverse names of an address (PTR), without the final dot.
+    pub fn ptr(&self, ip: IpAddr) -> Result<Vec<String>, String> {
+        Ok(match self.query(&reverse_name(ip), T_PTR)? {
+            Answer::Records(r) => r.into_iter().filter_map(|d| if let Rdata::Name(n) = d { Some(n.trim_end_matches('.').to_ascii_lowercase()) } else { None }).collect(),
+            _ => Vec::new(),
+        })
+    }
+
+    /// The A and AAAA addresses of `host` from the resolver (no system fallback).
+    pub fn ips(&self, host: &str) -> Vec<IpAddr> {
+        let mut out = Vec::new();
+        for t in [T_A, T_AAAA] {
+            if let Ok(Answer::Records(r)) = self.query(host, t) {
+                out.extend(r.into_iter().filter_map(|d| if let Rdata::Ip(i) = d { Some(i) } else { None }));
+            }
+        }
+        out
+    }
+
     pub fn txt(&self, name: &str) -> Result<Vec<String>, String> {
         Ok(match self.query(name, T_TXT)? {
             Answer::Records(r) => r.into_iter().filter_map(|d| if let Rdata::Txt(t) = d { Some(t) } else { None }).collect(),
@@ -248,6 +270,7 @@ pub fn decode_answer(m: &[u8], id: u16, qtype: u16) -> Result<Answer, String> {
         if rtype == qtype {
             match rtype {
                 T_MX if rdlen >= 3 => out.push(Rdata::Mx(u16::from_be_bytes([data[0], data[1]]), read_name(m, rd + 2)?.0)),
+                T_PTR => out.push(Rdata::Name(read_name(m, rd)?.0)),
                 T_A if rdlen == 4 => out.push(Rdata::Ip(IpAddr::from([data[0], data[1], data[2], data[3]]))),
                 T_AAAA if rdlen == 16 => out.push(Rdata::Ip(IpAddr::from(<[u8; 16]>::try_from(data).unwrap()))),
                 T_TXT => {
@@ -266,6 +289,20 @@ pub fn decode_answer(m: &[u8], id: u16, qtype: u16) -> Result<Answer, String> {
         pos = rd + rdlen;
     }
     Ok(if out.is_empty() { Answer::NoData } else { Answer::Records(out) })
+}
+
+/// The name a PTR question asks for an address (in-addr.arpa, ip6.arpa).
+pub fn reverse_name(ip: IpAddr) -> String {
+    match ip {
+        IpAddr::V4(a) => {
+            let o = a.octets();
+            format!("{}.{}.{}.{}.in-addr.arpa", o[3], o[2], o[1], o[0])
+        }
+        IpAddr::V6(a) => {
+            let nibbles: Vec<String> = a.octets().iter().rev().flat_map(|b| [format!("{:x}", b & 0xF), format!("{:x}", b >> 4)]).collect();
+            format!("{}.ip6.arpa", nibbles.join("."))
+        }
+    }
 }
 
 /// Builds an answer (for the stand-in resolvers of the tests): the
@@ -299,6 +336,11 @@ pub fn encode_answer(query: &[u8], records: Option<&[Rdata]>) -> Vec<u8> {
                 }
                 (T_TXT, d)
             }
+            Rdata::Name(h) => {
+                let mut d = Vec::new();
+                let _ = encode_name(h, &mut d);
+                (T_PTR, d)
+            }
         };
         m.extend_from_slice(&t.to_be_bytes());
         m.extend_from_slice(&[0, 1, 0, 0, 0, 60]);
@@ -328,6 +370,22 @@ pub fn standin(lookup: impl Fn(&str, u16) -> Option<Vec<Rdata>> + Send + 'static
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn reverse_names_and_ptr() {
+        assert_eq!(reverse_name("192.0.2.10".parse().unwrap()), "10.2.0.192.in-addr.arpa");
+        assert!(reverse_name("2001:db8::1".parse().unwrap()).starts_with("1.0.0.0.0.0.0.0."));
+        assert!(reverse_name("2001:db8::1".parse().unwrap()).ends_with(".8.b.d.0.1.0.0.2.ip6.arpa"));
+        let a = standin(|n, t| match (n, t) {
+            ("10.2.0.192.in-addr.arpa", T_PTR) => Some(vec![Rdata::Name("relay.example.net".into())]),
+            ("relay.example.net", T_A) => Some(vec![Rdata::Ip("192.0.2.10".parse().unwrap())]),
+            _ => None,
+        });
+        let r = Resolver::new(&[a.to_string()], Duration::from_secs(2)).unwrap();
+        assert_eq!(r.ips("relay.example.net"), vec!["192.0.2.10".parse::<IpAddr>().unwrap()]);
+        assert_eq!(r.ptr("192.0.2.10".parse().unwrap()).unwrap(), vec!["relay.example.net".to_string()]);
+        assert!(r.ptr("192.0.2.11".parse().unwrap()).unwrap().is_empty());
+    }
+
     use super::*;
 
     fn resolver() -> Resolver {

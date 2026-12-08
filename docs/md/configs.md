@@ -15,7 +15,8 @@ topic: configs
 | `$AO_HOME/config/mail/mail.env` | the settings (below) | `aoex cfgs set kv` |
 | `$AO_DATA/mail/queue/<id>.eml` · `<id>.json` | a waiting message and its envelope (0600) | the relay |
 | `$AO_DATA/mail/failed/<id>.eml` · `<id>.json` | a failed message, kept for `retry message` or `drop message` | the relay |
-| `$AO_DATA/mail/dkim/<domain>.<selector>.pem` | the DKIM private key (0600) | `aoex mail set delivery` |
+| OpenBao `safe://bao/kv/ao/mail/dkim/<domain>/<selector>#private_key` | the DKIM private key (the default store) | `aoex mail set delivery` (through `aoex-safe set secret`) |
+| `$AO_DATA/mail/dkim/<domain>.<selector>.pem` | the DKIM private key's fallback (0600), only while safe is unavailable | `aoex mail set delivery` |
 | `$AO_DATA/mail/audit.jsonl` | the audit (0600, hash-chained): ids, domains, counts, outcomes | the relay and the commands |
 | `$AO_DATA/mail/state.json` | the relay's last delivery and its start, for `show status` | the relay |
 
@@ -40,9 +41,9 @@ dkim:
   key_ref: ''
 ```
 
-- No file: direct delivery, opportunistic TLS, 30 a minute per domain, no signature.
+- No file: provider mode with no smarthost — nothing leaves, messages wait (deferred) until `aoex mail set delivery`; `show status` says so.
 - `password_ref` is a `safe://` reference only; the relay refuses a file holding anything else.
-- `key_ref` empty: the generated key under `$AO_DATA/mail/dkim`.
+- `key_ref`: written by `set delivery` — the default reference in safe; empty only while the key is in the fallback file (`show status` says so; `set delivery` again moves it into safe).
 
 ## The settings
 
@@ -54,7 +55,8 @@ dkim:
 | `mail.health.listen` | `AO_MAIL_HEALTH_LISTEN` | `127.0.0.1:7474` | the health contract; `off` = none |
 | `mail.expiry` | `AO_MAIL_EXPIRY` | `172800` | seconds a message may wait |
 | `mail.max-size` | `AO_MAIL_MAX_SIZE` | `10485760` | the largest message in bytes |
-| `mail.bounce-to` | `AO_MAIL_BOUNCE_TO` | empty (none) | where a failed message's notice goes |
+| `mail.bounce-to` | `AO_MAIL_BOUNCE_TO` | `aoops@aomation.de` | where a failed message's notice goes; `none` = no notice |
+| `mail.probe-domain` | `AO_MAIL_PROBE_DOMAIN` | `gmail.com` | whose exchanger the port-25 probe of `show status` greets (no mail) |
 | `mail.helo` | `AO_MAIL_HELO` | the host name | the relay's name toward other servers |
 | `mail.timeout` | `AO_MAIL_TIMEOUT` | `60` | seconds per SMTP step |
 | `mail.mx-port` | `AO_MAIL_MX_PORT` | `25` | the exchangers' port |

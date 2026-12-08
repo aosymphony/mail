@@ -6,7 +6,7 @@ name: show status
 kind: atomic
 group: execute
 description: |-
-  The relay: is the daemon running (its health answer), where it listens, the delivery mode, the queue's numbers, the last delivery
+  The relay: is the daemon running (its health answer), where it listens, the delivery mode, the queue's numbers, the last delivery, where the DKIM key is, and which prerequisites of direct delivery are missing
 runner: shell
 variables:
   WORKFLOW: 'wfen'  # wfen | queue — the workflow engine that runs this card

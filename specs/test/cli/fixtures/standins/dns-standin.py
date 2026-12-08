@@ -18,7 +18,7 @@ a.add_argument("--state", required=True)
 a.add_argument("--port-file", required=True)
 a.add_argument("--stale-file", default="")
 args = a.parse_args()
-TYPES = {1: "A", 28: "AAAA", 5: "CNAME", 16: "TXT", 15: "MX", 2: "NS", 33: "SRV", 257: "CAA"}
+TYPES = {1: "A", 28: "AAAA", 5: "CNAME", 16: "TXT", 15: "MX", 2: "NS", 33: "SRV", 257: "CAA", 12: "PTR"}
 
 
 def name_wire(n):
@@ -31,7 +31,7 @@ def rdata(t, r):
         return ipaddress.IPv4Address(v).packed
     if t == "AAAA":
         return ipaddress.IPv6Address(v).packed
-    if t in ("CNAME", "NS"):
+    if t in ("CNAME", "NS", "PTR"):
         return name_wire(v)
     if t == "TXT":
         b = v.encode()

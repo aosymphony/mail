@@ -30,6 +30,16 @@ pub const DEFAULT_ALLOW: &str = "127.0.0.0/8, ::1/128, 192.168.201.0/24";
 pub const DEFAULT_EXPIRY_SECS: u64 = 172_800;
 /// The largest message the listener takes (10 MiB).
 pub const DEFAULT_MAX_SIZE: u64 = 10 * 1024 * 1024;
+/// Where a failed message's notice goes by default: the AO operators'
+/// mailbox (aomation.net has a null MX and receives nothing).
+pub const DEFAULT_BOUNCE_TO: &str = "aoops@aomation.de";
+/// The domain whose exchanger the outbound port-25 probe connects to.
+pub const DEFAULT_PROBE_DOMAIN: &str = "gmail.com";
+/// Where the DKIM key of `domain` and `selector` is kept in the estate's
+/// secret store by default.
+pub fn dkim_safe_ref(domain: &str, selector: &str) -> String {
+    format!("safe://bao/kv/ao/mail/dkim/{domain}/{selector}#private_key")
+}
 /// Recipients of one message.
 pub const MAX_RECIPIENTS: usize = 100;
 
@@ -81,7 +91,12 @@ pub struct Settings {
     pub max_size: u64,
     pub mx_port: u16,
     pub resolver: Vec<String>,
+    /// Where a failed message's notice goes; empty = none (`mail.bounce-to none`).
     pub bounce_to: String,
+    /// The domain whose exchanger `show status` connects to on port 25 to
+    /// learn whether this node may deliver directly (connect, greeting,
+    /// QUIT — no mail).
+    pub probe_domain: String,
     pub helo: String,
     pub timeout_secs: u64,
     /// More certificate authorities a verified TLS connection trusts (a
@@ -131,7 +146,16 @@ impl Settings {
             v => v,
         };
         let ca_file = Some(get("AO_MAIL_TLS_CA_FILE")).filter(|v| !v.is_empty()).map(PathBuf::from);
-        Ok(Settings { config_file, listen, allow, health_listen, expiry_secs, max_size, mx_port, resolver, bounce_to: get("AO_MAIL_BOUNCE_TO"), helo, timeout_secs, ca_file })
+        let bounce_to = match get("AO_MAIL_BOUNCE_TO") {
+            v if v.is_empty() => DEFAULT_BOUNCE_TO.to_string(),
+            v if v.eq_ignore_ascii_case("none") || v.eq_ignore_ascii_case("off") => String::new(),
+            v => v,
+        };
+        let probe_domain = match get("AO_MAIL_PROBE_DOMAIN") {
+            v if v.is_empty() => DEFAULT_PROBE_DOMAIN.to_string(),
+            v => v.to_ascii_lowercase(),
+        };
+        Ok(Settings { config_file, listen, allow, health_listen, expiry_secs, max_size, mx_port, resolver, bounce_to, probe_domain, helo, timeout_secs, ca_file })
     }
 
     /// The certificates of `ca_file` (PEM), none when it is not set.
@@ -218,14 +242,16 @@ impl std::fmt::Display for Net {
     }
 }
 
-/// How mail leaves the estate.
+/// How mail leaves the estate. The default is the provider: direct
+/// delivery needs outbound port 25, a reverse name and an SPF record naming
+/// the node (`aoex mail show status` says which are missing).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum Mode {
     /// Straight to the recipients' mail exchangers.
-    #[default]
     Direct,
     /// Through a mail provider's smarthost.
+    #[default]
     Provider,
 }
 
@@ -342,7 +368,8 @@ pub struct Delivery {
 }
 
 impl Delivery {
-    /// The delivery file at `path`; none there = direct delivery, no DKIM.
+    /// The delivery file at `path`; none there = the default (provider mode,
+    /// no smarthost yet: nothing leaves until `aoex mail set delivery`).
     pub fn load(path: &Path) -> Result<Delivery, String> {
         match std::fs::read_to_string(path) {
             Ok(t) => {
@@ -461,6 +488,17 @@ mod tests {
         let f = dir.path().join("mail.yaml");
         d.save(&f).unwrap();
         assert_eq!(Delivery::load(&f).unwrap(), d);
-        assert_eq!(Delivery::load(&dir.path().join("none.yaml")).unwrap().mode, Mode::Direct);
+        assert_eq!(Delivery::load(&dir.path().join("none.yaml")).unwrap().mode, Mode::Provider);
+    }
+
+    #[test]
+    fn bounces_go_to_the_operators_unless_none() {
+        let d = tempfile::tempdir().unwrap();
+        let p = Paths { home: d.path().into(), data: d.path().into() };
+        assert_eq!(Settings::load(&p, &|_| None).unwrap().bounce_to, DEFAULT_BOUNCE_TO);
+        assert_eq!(Settings::load(&p, &|k| (k == "AO_MAIL_BOUNCE_TO").then(|| "none".into())).unwrap().bounce_to, "");
+        assert_eq!(Settings::load(&p, &|k| (k == "AO_MAIL_BOUNCE_TO").then(|| "ops@example.org".into())).unwrap().bounce_to, "ops@example.org");
+        assert_eq!(Settings::load(&p, &|_| None).unwrap().probe_domain, DEFAULT_PROBE_DOMAIN);
+        assert_eq!(dkim_safe_ref("example.org", "ao1"), "safe://bao/kv/ao/mail/dkim/example.org/ao1#private_key");
     }
 }

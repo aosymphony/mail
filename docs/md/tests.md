@@ -15,14 +15,14 @@ The gate `check-command-tests` reads the same model; the rules are in [`command-
 |---|---|---|
 | CLI scenarios | `specs/test/cli/scenarios.tab` | 5 cases in 5 scenario files |
 | CLI scenarios, tier single-fake | `specs/test/cli/scenarios.tab` | 5 |
-| unit tests | `#[test]` in the crates' `src/` | 21 |
+| unit tests | `#[test]` in the crates' `src/` | 24 |
 | integration tests | `#[test]` in the crates' `tests/` | 9 |
 
 ### Rust tests per crate
 
 | crate | unit | integration | ignored |
 |---|---|---|---|
-| `mail-core` | 21 | 9 | 0 |
+| `mail-core` | 24 | 9 | 0 |
 
 ## 2. The commands and their tests
 
@@ -51,12 +51,19 @@ A scenario with cases names them; `exit` in the check column means only the exit
 | `set delivery` | cli | `direct-dkim` | asserted | mail set delivery --mode direct with DKIM (dry run, then set |
 | `set delivery` | cli | `dns-through-dnsm` | exit | mail show dns, apply dns (dnsm's dry run, then --dry-run false: aoex dnsm add record against the ClouDNS stand-in — dkim and dmarc added, spf differs and is left with MAIL1011W), show dns present |
 | `set delivery` | cli | `provider-smarthost` | asserted | mail set delivery --mode provider (a smarthost stand-in |
+| `set delivery` | cli | `queue-retry-drop` | exit | mail test delivery deferred (451) and failed (550, null MX) — exit 1 with MAIL1007E |
+| `set delivery` | cli | `relay-health-contract` | exit | mail serve — /health/live, /health/ready, /health in application/health+json (pass |
 | `set delivery` | unit | `direct-dkim` | asserted | mail set delivery --mode direct with DKIM (dry run, then set |
 | `set delivery` | unit | `dns-through-dnsm` | exit | mail show dns, apply dns (dnsm's dry run, then --dry-run false: aoex dnsm add record against the ClouDNS stand-in — dkim and dmarc added, spf differs and is left with MAIL1011W), show dns present |
 | `set delivery` | unit | `provider-smarthost` | asserted | mail set delivery --mode provider (a smarthost stand-in |
+| `set delivery` | unit | `queue-retry-drop` | exit | mail test delivery deferred (451) and failed (550, null MX) — exit 1 with MAIL1007E |
+| `set delivery` | unit | `relay-health-contract` | exit | mail serve — /health/live, /health/ready, /health in application/health+json (pass |
 | `set delivery` | integration | `direct-dkim` | asserted | mail set delivery --mode direct with DKIM (dry run, then set |
 | `set delivery` | integration | `dns-through-dnsm` | exit | mail show dns, apply dns (dnsm's dry run, then --dry-run false: aoex dnsm add record against the ClouDNS stand-in — dkim and dmarc added, spf differs and is left with MAIL1011W), show dns present |
 | `set delivery` | integration | `provider-smarthost` | asserted | mail set delivery --mode provider (a smarthost stand-in |
+| `set delivery` | integration | `queue-retry-drop` | exit | mail test delivery deferred (451) and failed (550, null MX) — exit 1 with MAIL1007E |
+| `set delivery` | integration | `relay-health-contract` | exit | mail serve — /health/live, /health/ready, /health in application/health+json (pass |
+| `set delivery` | stress | `relay-health-contract` | exit | mail serve — /health/live, /health/ready, /health in application/health+json (pass |
 | `set policy` | — | — | — | excluded by the test plan |
 | `show delivery` | cli | `direct-dkim` | asserted | mail set delivery --mode direct with DKIM (dry run, then set |
 | `show delivery` | cli | `provider-smarthost` | asserted | mail set delivery --mode provider (a smarthost stand-in |
@@ -80,8 +87,11 @@ A scenario with cases names them; `exit` in the check column means only the exit
 | `show queue` | integration | `queue-retry-drop` | asserted | mail test delivery deferred (451) and failed (550, null MX) — exit 1 with MAIL1007E |
 | `show queue` | integration | `relay-health-contract` | asserted | mail serve — /health/live, /health/ready, /health in application/health+json (pass |
 | `show queue` | stress | `relay-health-contract` | asserted | mail serve — /health/live, /health/ready, /health in application/health+json (pass |
+| `show status` | cli | `direct-dkim` | asserted | mail set delivery --mode direct with DKIM (dry run, then set |
 | `show status` | cli | `relay-health-contract` | asserted | mail serve — /health/live, /health/ready, /health in application/health+json (pass |
+| `show status` | unit | `direct-dkim` | asserted | mail set delivery --mode direct with DKIM (dry run, then set |
 | `show status` | unit | `relay-health-contract` | asserted | mail serve — /health/live, /health/ready, /health in application/health+json (pass |
+| `show status` | integration | `direct-dkim` | asserted | mail set delivery --mode direct with DKIM (dry run, then set |
 | `show status` | integration | `relay-health-contract` | asserted | mail serve — /health/live, /health/ready, /health in application/health+json (pass |
 | `show status` | stress | `relay-health-contract` | asserted | mail serve — /health/live, /health/ready, /health in application/health+json (pass |
 | `test delivery` | cli | `direct-dkim` | asserted | mail set delivery --mode direct with DKIM (dry run, then set |

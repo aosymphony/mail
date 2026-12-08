@@ -135,7 +135,7 @@ mod tests {
 
     #[test]
     fn direct_with_a_signer_and_what_the_domain_publishes() {
-        let mut d = Delivery::default();
+        let mut d = Delivery { mode: crate::config::Mode::Direct, ..Delivery::default() };
         d.dkim.domain = "example.org".into();
         d.dkim.selector = "ao1".into();
         let mut n = needed("example.org", &d, &settings(), Some("v=DKIM1; k=rsa; p=AAAA".into()));

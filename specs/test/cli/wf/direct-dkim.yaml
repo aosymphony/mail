@@ -8,10 +8,13 @@
 # show dns names the DKIM record (missing), the SPF record (differs from
 # the published one) and DMARC; the refusals: a provider without a host, a
 # password that is a value, an address that is none. The audit holds the
-# domains, never the local part.
+# domains, never the local part. Last, show status reports the key in the
+# fallback file and the missing SPF prerequisite; set delivery with safe
+# back moves the key into safe; with the SPF record published direct
+# delivery is ready.
 name: direct-dkim
 description: |-
-  Scenario: mail set delivery --mode direct with DKIM (dry run, then set; the key generated 0600), show delivery, test delivery to a stand-in exchanger (delivered, DKIM-Signature, Received), show dns (dkim missing, spf differs, dmarc missing); refusals MAIL1002E (provider without host, password as a value), MAIL1012E (no address); the audit holds domains only.
+  Scenario: mail set delivery --mode direct with DKIM (dry run, then set; safe unavailable: the key generated into the fallback file 0600, MAIL1014W; MAIL1015W names the missing SPF), show delivery, test delivery to a stand-in exchanger (delivered, DKIM-Signature, Received), show dns (dkim missing, spf differs, dmarc missing); refusals MAIL1002E (provider without host, password as a value), MAIL1012E (no address); the audit holds domains only; show status names the fallback key file and the missing SPF (outbound 25 and PTR hold); set delivery again moves the key into safe (stand-in), the SPF published → direct ready, the mail still signed.
 runner: shell
 variables:
   WORK: ''   # the scratch for captures. Required.
@@ -21,6 +24,8 @@ sandbox:
     AO_HOME: $CASE_TMP/appl
     AO_DATA: $CASE_TMP/data
     HOME: $CASE_TMP/user
+    AO_SAFE_BIN: $CASE_TMP/work/fake/aoex-safe
+    SAFE_STANDIN_DIR: $CASE_TMP/work/fake/safe
 tier: single-fake
 audience: quick
 kinds: [cli, unit, integration]
@@ -32,11 +37,12 @@ tasks:
   depends_on: [start-the-fake-estate]
   command: >-
     set -e;
-    aoex mail show delivery > "${WORK}/d0.txt"; grep -q '^delivery   direct (no delivery file yet' "${WORK}/d0.txt";
+    aoex mail show delivery > "${WORK}/d0.txt"; grep -q '^delivery   provider (no delivery set yet' "${WORK}/d0.txt";
     aoex mail set delivery --mode direct --dkim-domain example.net --dkim-selector ao1 --dry-run > "${WORK}/dry.txt";
-    grep -q '^MAIL8120I DRY RUN: nothing changed — set delivery' "${WORK}/dry.txt"; grep -q 'a DKIM key would be generated' "${WORK}/dry.txt";
+    grep -q '^MAIL8120I DRY RUN: nothing changed — set delivery' "${WORK}/dry.txt"; grep -q 'the DKIM key would be kept in safe at safe://bao/kv/ao/mail/dkim/example.net/ao1#private_key' "${WORK}/dry.txt";
     test ! -e "${AO_HOME}/config/mail/mail.yaml"; test ! -e "${AO_DATA}/mail/dkim/example.net.ao1.pem";
-    aoex mail set delivery --mode direct --dkim-domain example.net --dkim-selector ao1 > "${WORK}/set.txt"; grep -q '^MAIL1003I the delivery is set: mode direct' "${WORK}/set.txt";
+    AO_SAFE_BIN=/nonexistent/aoex-safe aoex mail set delivery --mode direct --dkim-domain example.net --dkim-selector ao1 > "${WORK}/set.txt" 2> "${WORK}/set.err"; grep -q '^MAIL1003I the delivery is set: mode direct' "${WORK}/set.txt";
+    grep -q '^MAIL1014W the DKIM key is kept in a file, .*example.net.ao1.pem: safe is unavailable' "${WORK}/set.err"; grep -q '^MAIL1015W .*spf: example.net' "${WORK}/set.err";
     test "$(stat -c %a "${AO_DATA}/mail/dkim/example.net.ao1.pem")" = 600;
     aoex mail show delivery --output json > "${WORK}/d1.json";
     python3 -c 'import json,sys; d=json.load(open(sys.argv[1]));
@@ -79,8 +85,24 @@ tasks:
     grep -q '"action":"delivery-set"' "${AO_DATA}/mail/audit.jsonl"; grep -q '"action":"delivered"' "${AO_DATA}/mail/audit.jsonl";
     ! grep -q 'ops@' "${AO_DATA}/mail/audit.jsonl" || exit 1; ! grep -q 'noreply@' "${AO_DATA}/mail/audit.jsonl" || exit 1;
     test "$(stat -c %a "${AO_DATA}/mail/audit.jsonl")" = 600
-- name: stop-the-fake-estate
+- name: key-into-safe-and-direct-prerequisites
   depends_on: [audit-domains-only]
+  command: >-
+    set -e;
+    aoex mail show status --output json > "${WORK}/s0.json" || true;
+    python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["dkim_key"]["store"] == "file" and "safe was unavailable" in d["dkim_key"]["note"], d["dkim_key"];
+    c={x["name"]: x["ok"] for x in d["direct"]["checks"]}; assert c == {"outbound-25": True, "ptr": True, "spf": False} and d["direct"]["ready"] is False, d["direct"];
+    assert d["bounce_to"] == "" and d["delivery_set"] is True, d' "${WORK}/s0.json";
+    aoex mail show status > "${WORK}/s0.txt" || true; grep -q '^direct     not ready — spf missing' "${WORK}/s0.txt"; grep -q '^dkim key   a file ' "${WORK}/s0.txt";
+    aoex mail set delivery --mode direct --dkim-domain example.net --dkim-selector ao1 --output json > "${WORK}/set2.json" 2> "${WORK}/set2.err";
+    python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); k=d["key_placed"]; assert k["store"] == "safe" and k["moved_from_file"] is True and k["generated"] is False, k;
+    assert d["dkim"]["key"] == "safe://bao/kv/ao/mail/dkim/example.net/ao1#private_key", d' "${WORK}/set2.json";
+    test ! -e "${AO_DATA}/mail/dkim/example.net.ao1.pem"; grep -q 'BEGIN PRIVATE KEY' "${SAFE_STANDIN_DIR}"/*; ! grep -q 'PRIVATE KEY' "${WORK}/set2.json" "${WORK}/set2.err" "${AO_DATA}/mail/audit.jsonl" || exit 1;
+    python3 -c 'import json,sys; p=sys.argv[1]; s=json.load(open(p)); s["zones"]["example.net"]["1004"]["record"]="v=spf1 a:relay.example.net -all"; json.dump(s, open(p, "w"))' "${WORK}/fake/state.json";
+    aoex mail show status > "${WORK}/s1.txt" || true; grep -q '^direct     ready — its prerequisites hold' "${WORK}/s1.txt"; grep -q '^dkim key   in safe at safe://bao/kv/ao/mail/dkim/example.net/ao1#private_key$' "${WORK}/s1.txt";
+    aoex mail test delivery --to ops@example.net > /dev/null; head -1 "${WORK}/fake/mx/2.eml" | grep -q '^DKIM-Signature: .* d=example.net; s=ao1;'
+- name: stop-the-fake-estate
+  depends_on: [key-into-safe-and-direct-prerequisites]
   command: >-
     bash "${REPO}/specs/test/cli/fixtures/fake-estate.sh" stop "${WORK}/fake"
 edges:
@@ -95,4 +117,6 @@ edges:
 - from: refusals
   to: audit-domains-only
 - from: audit-domains-only
+  to: key-into-safe-and-direct-prerequisites
+- from: key-into-safe-and-direct-prerequisites
   to: stop-the-fake-estate

@@ -8,7 +8,7 @@ aoex\-mail\-set\-delivery \- How the relay delivers: direct (to the recipients\*
 .SH DESCRIPTION
 How the relay delivers: direct (to the recipients\*(Aq exchangers) or provider (a smarthost) — the delivery file, as a whole.
 .PP
-direct: the exchangers by the MX lookup, STARTTLS opportunistic (or required), a rate per recipient domain, DKIM\-signed when \-\-dkim\-domain and \-\-dkim\-selector name a signer (the key is generated under $AO_DATA/mail/dkim on first use, or \-\-dkim\-key\-ref names one). provider: \-\-provider mailersend fills host, port and STARTTLS; any other SMTP server by \-\-host/\-\-port; the login \-\-smtp\-user and its password \-\-password\-ref safe://… only (resolved at send time, never stored, printed or logged). The running relay reads the file at its next delivery. Audited. Exit 0; 3 refused (a password that is no safe:// reference, a provider without a host).
+No delivery set = provider mode without a smarthost: nothing leaves. direct (the alternative to a provider): the exchangers by the MX lookup, STARTTLS opportunistic (or required), a rate per recipient domain, DKIM\-signed when \-\-dkim\-domain and \-\-dkim\-selector name a signer — the key is generated and kept in safe (safe://bao/kv/ao/mail/dkim/<domain>/<selector>#private_key), in a 0600 file under $AO_DATA/mail/dkim only while safe is unavailable (MAIL1014W), or \-\-dkim\-key\-ref names one; missing prerequisites of direct delivery (outbound 25, PTR, SPF) are warned about (MAIL1015W). provider: \-\-provider mailersend fills host, port and STARTTLS; any other SMTP server by \-\-host/\-\-port; the login \-\-smtp\-user and its password \-\-password\-ref safe://… only (resolved at send time, never stored, printed or logged). The running relay reads the file at its next delivery. Audited. Exit 0; 3 refused (a password that is no safe:// reference, a provider without a host).
 .SH OPTIONS
 .TP
 \fB\-\-mode\fR \fI<MODE>\fR
@@ -88,10 +88,10 @@ The DKIM signing domain (d=); empty = no signature
 The DKIM selector (s=): the key\*(Aqs record is <selector>._domainkey.<domain>; empty = no signature
 .TP
 \fB\-\-dkim\-key\-ref\fR \fI<DKIM_KEY_REF>\fR [default: ]
-The DKIM private key by reference (PKCS#8 PEM); empty = the key the relay generates under $AO_DATA/mail/dkim
+The DKIM private key by reference (PKCS#8 PEM); empty = the key the relay generates and keeps in safe (a file under $AO_DATA/mail/dkim while safe is unavailable)
 .TP
 \fB\-\-dry\-run\fR [\fI<DRY_RUN>\fR] [default: false]
-true = say what would be set (and the key it would generate), change nothing; false (the default) = set it
+true = say what would be set (and where the DKIM key would be kept), change nothing; false (the default) = set it
 .br
 
 .br

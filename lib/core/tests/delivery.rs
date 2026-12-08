@@ -29,7 +29,11 @@ impl Estate {
         env.insert("AO_MAIL_MX_PORT".into(), mx_port.to_string());
         env.insert("AO_MAIL_HELO".into(), "relay.example.org".into());
         env.insert("AO_MAIL_TIMEOUT".into(), "5".into());
-        Estate { _dir: dir, paths, env }
+        env.insert("AO_MAIL_BOUNCE_TO".into(), "none".into());
+        let e = Estate { _dir: dir, paths, env };
+        // direct delivery unless a test sets another (the default is the provider, unset: nothing leaves)
+        e.delivery(&Delivery { mode: Mode::Direct, ..Default::default() });
+        e
     }
     fn settings(&self) -> Settings {
         let e = self.env.clone();
@@ -70,7 +74,7 @@ fn direct_delivery_signs_with_dkim_and_the_audit_holds_domains_only() {
     let key = mail_core::dkim::generate().unwrap();
     let kp = mail_core::deliver::key_path(&e.paths, "example.org", "ao1");
     mail_core::queue::write_atomic(&kp, mail_core::dkim::pem(&key).as_bytes(), 0o600).unwrap();
-    e.delivery(&Delivery { dkim: Dkim { domain: "example.org".into(), selector: "ao1".into(), key_ref: String::new() }, ..Default::default() });
+    e.delivery(&Delivery { dkim: Dkim { domain: "example.org".into(), selector: "ao1".into(), key_ref: String::new() }, mode: Mode::Direct, ..Default::default() });
     let mut q = e.queue(&["ops@example.net", "two@example.com"]);
     assert_eq!(e.deliverer().attempt(&mut q), Outcome::Delivered);
     let got = mx.messages();
@@ -149,7 +153,7 @@ fn a_message_past_the_expiry_fails() {
 fn the_rate_per_domain_holds_the_rest_back() {
     let mx = Sink::start(Rules::default());
     let e = Estate::new(dns(), mx.addr.port());
-    e.delivery(&Delivery { direct: Direct { tls: TlsRule::Opportunistic, rate_per_domain: 1 }, ..Default::default() });
+    e.delivery(&Delivery { direct: Direct { tls: TlsRule::Opportunistic, rate_per_domain: 1 }, mode: Mode::Direct, ..Default::default() });
     let w = e.deliverer();
     let mut a = e.queue(&["a@example.net"]);
     let mut b = e.queue(&["b@example.net"]);
@@ -162,7 +166,7 @@ fn the_rate_per_domain_holds_the_rest_back() {
 fn required_tls_refuses_an_exchanger_without_starttls() {
     let mx = Sink::start(Rules::default());
     let e = Estate::new(dns(), mx.addr.port());
-    e.delivery(&Delivery { direct: Direct { tls: TlsRule::Required, rate_per_domain: 30 }, ..Default::default() });
+    e.delivery(&Delivery { direct: Direct { tls: TlsRule::Required, rate_per_domain: 30 }, mode: Mode::Direct, ..Default::default() });
     let mut q = e.queue(&["ops@example.net"]);
     assert!(matches!(e.deliverer().attempt(&mut q), Outcome::Deferred(_)));
     assert!(mx.messages().is_empty());
