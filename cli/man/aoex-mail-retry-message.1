@@ -1,0 +1,21 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH aoex-mail-retry-message 1  "aoex-mail-retry-message " 
+.SH NAME
+aoex\-mail\-retry\-message \- A deferred or failed message tried again now (a failed one back in the queue, its expiry counted from now)
+.SH SYNOPSIS
+\fBaoex\-mail\-retry\-message\fR <\fB\-\-id\fR> [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+A deferred or failed message tried again now (a failed one back in the queue, its expiry counted from now).
+.PP
+The running relay tries it within its next pass (30 s, at once when woken by a new message). Audited. Exit 0; 3 no such message.
+.SH OPTIONS
+.TP
+\fB\-\-id\fR \fI<ID>\fR
+The message\*(Aqs id (`show queue`)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.SH EXTRA
+Examples:
+  aoex mail retry message \-\-id 20261208140000\-1a2b3c4d

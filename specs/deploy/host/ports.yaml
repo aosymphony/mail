@@ -1,0 +1,30 @@
+# THE PORTS THIS FAMILY LISTENS ON — the source of the "Firewall configuration"
+# section of docs/md/configs.md and of the fleet overview ao docs/md/firewall.md,
+# both written by ao/scripts/build/gen-firewall-docs.py (edit this file, rerun
+# the generator; never edit the generated section).
+# The GUI port (P in $AO_DATA/ao/fgui-ports.map) and the REST API port (P + 100)
+# follow the fleet rule and are not listed here.
+# Fields: name · port (N or "N-M") · proto · binds (default address) · who
+# (connects) · enabled_by (always | the command or setting that starts it) ·
+# firewalld (the service that opens it, when one ships) · opened_by (free text,
+# when neither a service nor a plain --add-port says it) · evidence (file:line).
+family: mail
+ports:
+  - name: the local mail relay's submission (ao-mail.service, aoex mail serve) — plain SMTP, no login; clients from mail.allow only
+    port: 2525
+    proto: tcp
+    binds: "127.0.0.1 (the setting `mail.listen`; add the node's address on the AO node network for other nodes' senders)"
+    who: the node's senders (Keycloak on the host network, the notifier, the families); other AO nodes when mail.listen names the node address
+    enabled_by: "ao-mail.service (aoex mail serve)"
+    opened_by: "loopback: nothing to open; the node address: a rich rule for the zone aonodes only (192.168.201.0/24) — never public"
+    evidence: lib/core/src/config.rs:23 (DEFAULT_LISTEN) · specs/deploy/systemd/ao-mail.service:25
+  - name: the mail relay's health answers (/health, /health/live, /health/ready)
+    port: 7474
+    proto: tcp
+    binds: "127.0.0.1 (the setting `mail.health.listen`)"
+    who: the node's health agent (hlth) and command lines on the node
+    enabled_by: "ao-mail.service (aoex mail serve); `off` switches it off"
+    opened_by: "loopback only: nothing to open"
+    evidence: lib/core/src/config.rs:25 (DEFAULT_HEALTH_LISTEN)
+notes:
+  - "Outbound: direct delivery connects to the recipients' exchangers on port 25 (the node's outbound rules must allow it); provider mode to the smarthost (587 or 465)."

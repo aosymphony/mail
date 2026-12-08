@@ -1,0 +1,6 @@
+# Pin the toolchain so local builds and CI use the same Rust.
+# Managed by ao-ao/fleet/sync-toolchain.sh — bump the channel there.
+[toolchain]
+channel = "1.100.0"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

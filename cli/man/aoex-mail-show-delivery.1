@@ -1,0 +1,34 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH aoex-mail-show-delivery 1  "aoex-mail-show-delivery " 
+.SH NAME
+aoex\-mail\-show\-delivery \- The delivery: the mode, the smarthost (its password\*(Aqs reference, never a value), direct mode\*(Aqs TLS and rate, the DKIM signer
+.SH SYNOPSIS
+\fBaoex\-mail\-show\-delivery\fR [\fB\-\-output\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+The delivery: the mode, the smarthost (its password\*(Aqs reference, never a value), direct mode\*(Aqs TLS and rate, the DKIM signer.
+.PP
+Read only; no secret read. Exit 0; 3 the delivery file does not hold.
+.SH OPTIONS
+.TP
+\fB\-\-output\fR \fI<OUTPUT>\fR [default: text]
+text for a person, json for a program, yaml
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+text
+.IP \(bu 2
+json
+.IP \(bu 2
+yaml
+.RE
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.SH EXTRA
+Examples:
+  aoex mail show delivery
+  aoex mail show delivery \-\-output json

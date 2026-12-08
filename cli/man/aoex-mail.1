@@ -1,0 +1,43 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH aoex-mail 1  "aoex-mail 1.0.0" 
+.SH NAME
+aoex\-mail \- AO\*(Aqs local mail relay: the one submission point every AO sender (Keycloak\*(Aqs invites, the notifier, the families) hands its outgoing mail to, and how it leaves the estate — straight to the recipients\*(Aq mail exchangers (MX, STARTTLS, DKIM, a queue with retries) or through a mail provider\*(Aqs smarthost (MailerSend, any SMTP). Outbound only: no mailboxes
+.SH SYNOPSIS
+\fBaoex mail\fR [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIsubcommands\fR>
+.SH DESCRIPTION
+AO\*(Aqs local mail relay: the one submission point every AO sender (Keycloak\*(Aqs invites, the notifier, the families) hands its outgoing mail to, and how it leaves the estate — straight to the recipients\*(Aq mail exchangers (MX, STARTTLS, DKIM, a queue with retries) or through a mail provider\*(Aqs smarthost (MailerSend, any SMTP). Outbound only: no mailboxes
+.SH OPTIONS
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+\fB\-V\fR, \fB\-\-version\fR
+Print version
+.SH SUBCOMMANDS
+.TP
+aoex\-mail\-set(1)
+Set: delivery — how the relay delivers: direct or through a provider
+.TP
+aoex\-mail\-show(1)
+Show: delivery, queue, dns, status — the delivery, what waits, the records a sender domain needs, the daemon
+.TP
+aoex\-mail\-test(1)
+Test: delivery — a test mail through the delivery now, its outcome said
+.TP
+aoex\-mail\-retry(1)
+Retry: message — a waiting or failed message tried again now
+.TP
+aoex\-mail\-drop(1)
+Drop: message — a message taken out of the queue (a dry run unless \-\-dry\-run false)
+.TP
+aoex\-mail\-apply(1)
+Apply: dns — the records a sender domain lacks, written through dnsm (a dry run unless \-\-dry\-run false)
+.TP
+aoex\-mail\-serve(1)
+Run the relay: the submission listener, the delivery worker, the health answers (the unit ao\-mail)
+.TP
+aoex\-mail\-get(1)
+Show the stored parameter policies (`get policy`)
+.SH VERSION
+v1.0.0

@@ -1,0 +1,78 @@
+# MAIL message catalog — the family's numbered messages (ao-msgh
+# doctrine: the catalog IS the implementation). Message id:
+# MAIL<NNNN><severity>.
+#   1000-1099  the relay's commands (set, show, test, retry, drop, apply, serve)
+#   8000-8099  the shared policy command (ao-clap policy-lib, every family)
+#   8120-8129  the dry run (ao-clap command-spec, every family)
+family: mail
+
+# EVERY MESSAGE IS PREFIXED BY ITS COMMAND AND SUB-COMMAND (msgh renders
+# `<command> <sub>: ` in front of the text). No message carries an
+# address's local part, a subject, a body, a link or a secret.
+messages:
+  # ── the relay's commands ───────────────────────────────────────────
+  1001:
+    severity: E
+    text: "the configuration does not hold — {reason}"
+  1002:
+    severity: E
+    text: "the delivery is refused — {reason}"
+  1003:
+    severity: I
+    text: "the delivery is set: mode {mode}; the relay uses it at its next delivery"
+  1004:
+    severity: E
+    text: "the queue cannot be read or written — {reason}"
+  1005:
+    severity: E
+    text: "message {id}: no such message in the queue (`aoex mail show queue`)"
+  1006:
+    severity: I
+    text: "message {id}: {what}"
+  1007:
+    severity: E
+    text: "the test mail {id} to …@{domain} was not delivered ({outcome}) — {reason}"
+  1008:
+    severity: I
+    text: "the test mail {id} to …@{domain} is {outcome}"
+  1009:
+    severity: E
+    text: "the DNS records cannot be said — {reason}"
+  1010:
+    severity: E
+    text: "the relay could not start — {reason}"
+  1011:
+    severity: W
+    text: "record {name}: {what}"
+  1012:
+    severity: E
+    text: "{to}: no mail address — {reason}"
+  1013:
+    severity: E
+    text: "the relay at {addr} did not take the test mail — {reason}"
+  # ── the shared policy command (ao-clap policy-lib; block 8000-8099 in
+  # every family) ─────────────────────────────────────────────────
+  8001:
+    severity: E
+    text: "no policy stored for {family} (in {dir}) — `aoex {family} set policy --name <policy> --command <command> …` stores one"
+  8002:
+    severity: E
+    text: "missing needed parameter(s): {flags} — {hint}"
+  8003:
+    severity: W
+    text: "--{flag}: the value {policy_value} of policy {policy} is overridden by {value} (given on the call)"
+  8004:
+    severity: E
+    text: "`policy define` is gone — `set policy` defines a policy: {usage}"
+
+  # ── the dry run (ao-clap command-spec dry_run; block 8120-8129 in
+  # every family) ──────────────────────────────────────────────────
+  8120:
+    severity: I
+    text: "DRY RUN: nothing changed — {command}: {summary}"
+  8121:
+    severity: I
+    text: "DRY RUN: would run {what}"
+  8122:
+    severity: E
+    text: "DRY RUN: the run would be refused — {reason}"

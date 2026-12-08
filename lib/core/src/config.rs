@@ -1,0 +1,466 @@
+//! WHERE THE RELAY KEEPS THINGS AND HOW IT DELIVERS.
+//!
+//! - The estate's paths: `$AO_HOME/config/mail/` (the delivery file
+//!   `mail.yaml`, the settings `mail.env`) and `$AO_DATA/mail/` (the queue,
+//!   the failed messages, the DKIM keys, the audit).
+//! - The settings (cfgs catalogue `mail.*`, env-file `mail.env`, a value in
+//!   the process environment wins): where the listener binds, who may
+//!   submit, the health address, the expiry, the size limit, the MX port and
+//!   resolver (another only for a test), the bounce address, the HELO name.
+//! - The delivery file (`aoex mail set delivery` writes it): the mode
+//!   (direct | provider), the smarthost, the TLS rule of direct delivery,
+//!   the rate per domain, the DKIM signer. A password is never in it: the
+//!   smarthost's is named by a `safe://` reference.
+
+use std::net::IpAddr;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+/// The submission port of the local relay (`mail.listen`'s default port).
+pub const DEFAULT_PORT: u16 = 2525;
+/// The default submission address: the loopback.
+pub const DEFAULT_LISTEN: &str = "127.0.0.1:2525";
+/// The default health address.
+pub const DEFAULT_HEALTH_LISTEN: &str = "127.0.0.1:7474";
+/// Who may submit by default: the node itself and the AO node network
+/// (the firewall zone aonodes).
+pub const DEFAULT_ALLOW: &str = "127.0.0.0/8, ::1/128, 192.168.201.0/24";
+/// A message not delivered after this many seconds fails (48 h).
+pub const DEFAULT_EXPIRY_SECS: u64 = 172_800;
+/// The largest message the listener takes (10 MiB).
+pub const DEFAULT_MAX_SIZE: u64 = 10 * 1024 * 1024;
+/// Recipients of one message.
+pub const MAX_RECIPIENTS: usize = 100;
+
+/// The estate's roots as the family uses them.
+#[derive(Debug, Clone)]
+pub struct Paths {
+    pub home: PathBuf,
+    pub data: PathBuf,
+}
+
+impl Paths {
+    pub fn config_dir(&self) -> PathBuf {
+        self.home.join("config").join("mail")
+    }
+    pub fn env_file(&self) -> PathBuf {
+        self.config_dir().join("mail.env")
+    }
+    pub fn data_dir(&self) -> PathBuf {
+        self.data.join("mail")
+    }
+    pub fn queue_dir(&self) -> PathBuf {
+        self.data_dir().join("queue")
+    }
+    pub fn failed_dir(&self) -> PathBuf {
+        self.data_dir().join("failed")
+    }
+    pub fn dkim_dir(&self) -> PathBuf {
+        self.data_dir().join("dkim")
+    }
+    pub fn audit_file(&self) -> PathBuf {
+        self.data_dir().join("audit.jsonl")
+    }
+    /// The daemon's last word on itself (started, the listener, the last
+    /// delivery) — what `show status` reads besides the health answer.
+    pub fn state_file(&self) -> PathBuf {
+        self.data_dir().join("state.json")
+    }
+}
+
+/// The settings, each from the process environment, else `mail.env`, else
+/// its default.
+#[derive(Debug, Clone)]
+pub struct Settings {
+    pub config_file: PathBuf,
+    pub listen: Vec<String>,
+    pub allow: Vec<Net>,
+    pub health_listen: Option<String>,
+    pub expiry_secs: u64,
+    pub max_size: u64,
+    pub mx_port: u16,
+    pub resolver: Vec<String>,
+    pub bounce_to: String,
+    pub helo: String,
+    pub timeout_secs: u64,
+    /// More certificate authorities a verified TLS connection trusts (a
+    /// smarthost with a private CA); empty = the public roots only.
+    pub ca_file: Option<PathBuf>,
+}
+
+impl Settings {
+    /// The settings of this estate (`env` is the process environment).
+    pub fn load(paths: &Paths, env: &dyn Fn(&str) -> Option<String>) -> Result<Settings, String> {
+        let file = std::fs::read_to_string(paths.env_file()).unwrap_or_default();
+        let get = |k: &str| -> String { env(k).filter(|v| !v.trim().is_empty()).or_else(|| fndn_prim::envfile::value(&file, k).map(str::to_string)).unwrap_or_default().trim().to_string() };
+        let config_file = match get("AO_MAIL_CONFIG_FILE") {
+            v if v.is_empty() => paths.config_dir().join("mail.yaml"),
+            v => PathBuf::from(v),
+        };
+        let listen: Vec<String> = match get("AO_MAIL_LISTEN") {
+            v if v.is_empty() => vec![DEFAULT_LISTEN.to_string()],
+            v => v.split([',', ' ']).map(str::trim).filter(|s| !s.is_empty()).map(String::from).collect(),
+        };
+        for l in &listen {
+            l.parse::<std::net::SocketAddr>().map_err(|_| format!("mail.listen {l}: an address is <ip>:<port> (127.0.0.1:2525, 192.168.201.11:2525)"))?;
+        }
+        let allow_text = match get("AO_MAIL_ALLOW") {
+            v if v.is_empty() => DEFAULT_ALLOW.to_string(),
+            v => v,
+        };
+        let allow = allow_text.split([',', ' ']).map(str::trim).filter(|s| !s.is_empty()).map(Net::parse).collect::<Result<Vec<_>, _>>().map_err(|e| format!("mail.allow: {e}"))?;
+        let health_listen = match get("AO_MAIL_HEALTH_LISTEN") {
+            v if v.is_empty() => Some(DEFAULT_HEALTH_LISTEN.to_string()),
+            v if v.eq_ignore_ascii_case("off") => None,
+            v => Some(v),
+        };
+        let num = |k: &str, d: u64, what: &str| -> Result<u64, String> {
+            match get(k) {
+                v if v.is_empty() => Ok(d),
+                v => v.trim_end_matches('s').parse::<u64>().map_err(|_| format!("{what} {v}: a whole number")),
+            }
+        };
+        let expiry_secs = num("AO_MAIL_EXPIRY", DEFAULT_EXPIRY_SECS, "mail.expiry")?;
+        let max_size = num("AO_MAIL_MAX_SIZE", DEFAULT_MAX_SIZE, "mail.max-size")?;
+        let mx_port = num("AO_MAIL_MX_PORT", 25, "mail.mx-port")? as u16;
+        let timeout_secs = num("AO_MAIL_TIMEOUT", 60, "mail.timeout")?.clamp(1, 600);
+        let resolver: Vec<String> = get("AO_MAIL_RESOLVER").split([',', ' ']).map(str::trim).filter(|s| !s.is_empty()).map(String::from).collect();
+        let helo = match get("AO_MAIL_HELO") {
+            v if v.is_empty() => host_name(),
+            v => v,
+        };
+        let ca_file = Some(get("AO_MAIL_CA_FILE")).filter(|v| !v.is_empty()).map(PathBuf::from);
+        Ok(Settings { config_file, listen, allow, health_listen, expiry_secs, max_size, mx_port, resolver, bounce_to: get("AO_MAIL_BOUNCE_TO"), helo, timeout_secs, ca_file })
+    }
+
+    /// The certificates of `ca_file` (PEM), none when it is not set.
+    pub fn extra_ca(&self) -> Result<Vec<rustls::pki_types::CertificateDer<'static>>, String> {
+        let Some(p) = &self.ca_file else { return Ok(Vec::new()) };
+        let t = std::fs::read_to_string(p).map_err(|e| format!("mail.tls.ca-file {}: {e}", p.display()))?;
+        let mut out = Vec::new();
+        for block in t.split("-----BEGIN CERTIFICATE-----").skip(1) {
+            let b64: String = block.split("-----END CERTIFICATE-----").next().unwrap_or("").split_whitespace().collect();
+            use base64::Engine as _;
+            let der = base64::engine::general_purpose::STANDARD.decode(b64).map_err(|_| format!("mail.tls.ca-file {}: a certificate is not base64", p.display()))?;
+            out.push(rustls::pki_types::CertificateDer::from(der));
+        }
+        if out.is_empty() {
+            return Err(format!("mail.tls.ca-file {}: no certificate in it", p.display()));
+        }
+        Ok(out)
+    }
+
+    /// May a client at `ip` submit?
+    pub fn allows(&self, ip: IpAddr) -> bool {
+        self.allow.iter().any(|n| n.contains(ip))
+    }
+
+    /// The address a consumer submits to: the first listener, a wildcard
+    /// bind (0.0.0.0) as the loopback.
+    pub fn submit_addr(&self) -> String {
+        let l = self.listen.first().cloned().unwrap_or_else(|| DEFAULT_LISTEN.into());
+        match l.parse::<std::net::SocketAddr>() {
+            Ok(a) if a.ip().is_unspecified() => format!("127.0.0.1:{}", a.port()),
+            _ => l,
+        }
+    }
+}
+
+/// The node's host name (`/etc/hostname`, else `localhost`).
+pub fn host_name() -> String {
+    std::fs::read_to_string("/proc/sys/kernel/hostname")
+        .or_else(|_| std::fs::read_to_string("/etc/hostname"))
+        .map(|s| s.trim().to_string())
+        .ok()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "localhost".into())
+}
+
+/// An address range (`192.168.201.0/24`, `::1/128`, or one address).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Net {
+    pub ip: IpAddr,
+    pub bits: u8,
+}
+
+impl Net {
+    pub fn parse(s: &str) -> Result<Net, String> {
+        let (a, b) = s.split_once('/').unwrap_or((s, ""));
+        let ip: IpAddr = a.trim().parse().map_err(|_| format!("{s}: an address range is <ip>/<bits> (192.168.201.0/24)"))?;
+        let max = if ip.is_ipv4() { 32 } else { 128 };
+        let bits = if b.is_empty() { max } else { b.trim().parse::<u8>().ok().filter(|n| *n <= max).ok_or_else(|| format!("{s}: the prefix is 0 to {max}"))? };
+        Ok(Net { ip, bits })
+    }
+
+    pub fn contains(&self, ip: IpAddr) -> bool {
+        let ip = match (self.ip, ip) {
+            (IpAddr::V4(_), IpAddr::V6(v6)) => v6.to_ipv4_mapped().map(IpAddr::V4).unwrap_or(IpAddr::V6(v6)),
+            _ => ip,
+        };
+        match (self.ip, ip) {
+            (IpAddr::V4(n), IpAddr::V4(a)) => {
+                let m = if self.bits == 0 { 0 } else { u32::MAX << (32 - self.bits as u32) };
+                u32::from(n) & m == u32::from(a) & m
+            }
+            (IpAddr::V6(n), IpAddr::V6(a)) => {
+                let m = if self.bits == 0 { 0 } else { u128::MAX << (128 - self.bits as u32) };
+                u128::from(n) & m == u128::from(a) & m
+            }
+            _ => false,
+        }
+    }
+}
+
+impl std::fmt::Display for Net {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}/{}", self.ip, self.bits)
+    }
+}
+
+/// How mail leaves the estate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    /// Straight to the recipients' mail exchangers.
+    #[default]
+    Direct,
+    /// Through a mail provider's smarthost.
+    Provider,
+}
+
+impl Mode {
+    pub fn word(self) -> &'static str {
+        match self {
+            Mode::Direct => "direct",
+            Mode::Provider => "provider",
+        }
+    }
+}
+
+/// The TLS rule of direct delivery.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum TlsRule {
+    /// STARTTLS when the exchanger offers it (the mail encrypted, the
+    /// certificate not required to verify); plain when it does not.
+    #[default]
+    Opportunistic,
+    /// STARTTLS with a certificate that verifies, or no delivery.
+    Required,
+}
+
+impl TlsRule {
+    pub fn word(self) -> &'static str {
+        match self {
+            TlsRule::Opportunistic => "opportunistic",
+            TlsRule::Required => "required",
+        }
+    }
+}
+
+/// The smarthost of provider mode.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+pub struct Smarthost {
+    /// The provider's profile (`mailersend`, `smtp` = any SMTP server).
+    #[serde(default)]
+    pub name: String,
+    pub host: String,
+    #[serde(default = "default_submission_port")]
+    pub port: u16,
+    /// STARTTLS after connecting (true) — a provider is never spoken to in
+    /// plain text unless `starttls: false` and the port is 465 (TLS from
+    /// the first byte, `ssl`).
+    #[serde(default = "yes")]
+    pub starttls: bool,
+    #[serde(default)]
+    pub ssl: bool,
+    #[serde(default)]
+    pub smtp_user: String,
+    /// `safe://…` — resolved at send time, never stored as a value.
+    #[serde(default)]
+    pub password_ref: String,
+}
+
+fn default_submission_port() -> u16 {
+    587
+}
+fn yes() -> bool {
+    true
+}
+
+/// Direct delivery's rules.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Direct {
+    #[serde(default)]
+    pub tls: TlsRule,
+    /// Messages per minute to one recipient domain; the rest wait.
+    #[serde(default = "default_rate")]
+    pub rate_per_domain: u32,
+}
+
+impl Default for Direct {
+    fn default() -> Self {
+        Direct { tls: TlsRule::Opportunistic, rate_per_domain: default_rate() }
+    }
+}
+
+fn default_rate() -> u32 {
+    30
+}
+
+/// The DKIM signer of direct delivery.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+pub struct Dkim {
+    /// The signing domain (d=); empty = no signature.
+    #[serde(default)]
+    pub domain: String,
+    /// The selector (s=): the key's record is `<selector>._domainkey.<domain>`.
+    #[serde(default)]
+    pub selector: String,
+    /// The private key (PKCS#8 DER or PEM) by reference; empty = the key
+    /// the relay generated under `$AO_DATA/mail/dkim/`.
+    #[serde(default)]
+    pub key_ref: String,
+}
+
+/// The delivery file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+pub struct Delivery {
+    #[serde(default)]
+    pub mode: Mode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<Smarthost>,
+    #[serde(default)]
+    pub direct: Direct,
+    #[serde(default)]
+    pub dkim: Dkim,
+}
+
+impl Delivery {
+    /// The delivery file at `path`; none there = direct delivery, no DKIM.
+    pub fn load(path: &Path) -> Result<Delivery, String> {
+        match std::fs::read_to_string(path) {
+            Ok(t) => {
+                let d: Delivery = serde_yaml::from_str(&t).map_err(|e| format!("{}: {e}", path.display()))?;
+                d.check()?;
+                Ok(d)
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Delivery::default()),
+            Err(e) => Err(format!("{}: {e}", path.display())),
+        }
+    }
+
+    /// Is the file there?
+    pub fn exists(path: &Path) -> bool {
+        path.is_file()
+    }
+
+    /// The rules a delivery file keeps.
+    pub fn check(&self) -> Result<(), String> {
+        if self.mode == Mode::Provider {
+            let p = self.provider.as_ref().ok_or("mode provider names a provider: host, port, starttls, smtp_user, password_ref")?;
+            if p.host.trim().is_empty() {
+                return Err("mode provider: the provider's host is empty".into());
+            }
+            if p.starttls && p.ssl {
+                return Err("the provider: starttls and ssl exclude each other".into());
+            }
+            if !p.password_ref.is_empty() && !fndn_prim::secret::is_safe_ref(&p.password_ref) {
+                return Err("the provider's password is named by a safe:// reference only (safe://<store>/<path>#<key>)".into());
+            }
+            if !p.password_ref.is_empty() && p.smtp_user.is_empty() {
+                return Err("the provider: a password without a login (smtp_user)".into());
+            }
+        }
+        if self.direct.rate_per_domain == 0 {
+            return Err("direct.rate_per_domain is at least 1".into());
+        }
+        if self.dkim.domain.is_empty() != self.dkim.selector.is_empty() {
+            return Err("DKIM names both a domain and a selector, or neither".into());
+        }
+        if !self.dkim.domain.is_empty() {
+            crate::addr::check_domain(&self.dkim.domain)?;
+            if !self.dkim.selector.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.') {
+                return Err("a DKIM selector is letters, digits, hyphens and dots".into());
+            }
+        }
+        Ok(())
+    }
+
+    /// Writes the file (0640, through a temporary file and a rename).
+    pub fn save(&self, path: &Path) -> Result<(), String> {
+        self.check()?;
+        let text = format!(
+            "# The delivery of AO's local mail relay (family mail) — written by\n# `aoex mail set delivery`; `aoex mail show delivery` shows it.\n# A password is never here: the provider's is a safe:// reference.\n{}",
+            serde_yaml::to_string(self).map_err(|e| e.to_string())?
+        );
+        crate::queue::write_atomic(path, text.as_bytes(), 0o640).map_err(|e| format!("{}: {e}", path.display()))
+    }
+}
+
+/// The known provider profiles: name → (host, port, starttls, the SPF
+/// mechanism its senders need).
+pub const PROVIDERS: &[(&str, &str, u16, bool, &str)] = &[("mailersend", "smtp.mailersend.net", 587, true, "include:_spf.mailersend.net")];
+
+/// A profile by name.
+pub fn profile(name: &str) -> Option<(&'static str, u16, bool, &'static str)> {
+    PROVIDERS.iter().find(|p| p.0 == name).map(|p| (p.1, p.2, p.3, p.4))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn address_ranges_hold_what_they_say() {
+        let n = Net::parse("192.168.201.0/24").unwrap();
+        assert!(n.contains("192.168.201.13".parse().unwrap()));
+        assert!(!n.contains("192.168.202.1".parse().unwrap()));
+        assert!(n.contains("::ffff:192.168.201.9".parse().unwrap()));
+        assert!(Net::parse("::1/128").unwrap().contains("::1".parse().unwrap()));
+        assert!(Net::parse("10.0.0.1").unwrap().contains("10.0.0.1".parse().unwrap()));
+        assert!(Net::parse("10.0.0.0/33").is_err());
+        assert!(Net::parse("0.0.0.0/0").unwrap().contains("8.8.8.8".parse().unwrap()));
+    }
+
+    #[test]
+    fn settings_default_to_the_loopback_and_the_node_network() {
+        let d = tempfile::tempdir().unwrap();
+        let p = Paths { home: d.path().join("h"), data: d.path().join("d") };
+        let s = Settings::load(&p, &|_| None).unwrap();
+        assert_eq!(s.listen, vec!["127.0.0.1:2525"]);
+        assert!(s.allows("127.0.0.1".parse().unwrap()) && s.allows("192.168.201.12".parse().unwrap()));
+        assert!(!s.allows("203.0.113.5".parse().unwrap()));
+        assert_eq!(s.mx_port, 25);
+        std::fs::create_dir_all(p.config_dir()).unwrap();
+        std::fs::write(p.env_file(), "AO_MAIL_LISTEN=0.0.0.0:2600\nAO_MAIL_ALLOW=10.1.0.0/16\n").unwrap();
+        let s = Settings::load(&p, &|_| None).unwrap();
+        assert_eq!(s.submit_addr(), "127.0.0.1:2600");
+        assert!(!s.allows("127.0.0.1".parse().unwrap()));
+        assert!(Settings::load(&p, &|k| (k == "AO_MAIL_LISTEN").then(|| "nonsense".into())).is_err());
+    }
+
+    #[test]
+    fn a_provider_password_is_a_safe_reference_only() {
+        let mut d = Delivery {
+            mode: Mode::Provider,
+            provider: Some(Smarthost { name: "smtp".into(), host: "smtp.example.org".into(), port: 587, starttls: true, ssl: false, smtp_user: "u".into(), password_ref: "hunter2".into() }),
+            ..Default::default()
+        };
+        assert!(d.check().unwrap_err().contains("safe://"));
+        d.provider.as_mut().unwrap().password_ref = "file:/x".into();
+        assert!(d.check().is_err());
+        d.provider.as_mut().unwrap().password_ref = "safe://bao/kv/ao/mail/x#password".into();
+        d.check().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("mail.yaml");
+        d.save(&f).unwrap();
+        assert_eq!(Delivery::load(&f).unwrap(), d);
+        assert_eq!(Delivery::load(&dir.path().join("none.yaml")).unwrap().mode, Mode::Direct);
+    }
+}

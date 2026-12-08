@@ -1,0 +1,381 @@
+//! THE SMTP CLIENT of the relay: one connection, one message, its
+//! recipients — EHLO (HELO when refused), STARTTLS by the rule of the
+//! delivery (required: the certificate verified; opportunistic: encrypted,
+//! the certificate not asked to verify; never: a test sink), TLS from the
+//! first byte for port 465, AUTH PLAIN or LOGIN only over TLS, MAIL FROM
+//! with SIZE, RCPT TO per recipient, DATA with the dot doubled, QUIT.
+//!
+//! Every answer is kept as the remote's line; what goes into the audit is
+//! redacted by the caller ([`crate::addr::redact`]).
+
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpStream};
+use std::sync::Arc;
+use std::time::Duration;
+
+use zeroize::Zeroizing;
+
+/// How the client treats TLS.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tls {
+    /// No TLS at all (a test sink, the loopback).
+    Never,
+    /// STARTTLS when offered; the certificate is not verified.
+    Opportunistic,
+    /// STARTTLS (or the connection fails); the certificate verified.
+    Required,
+    /// TLS from the first byte (port 465); the certificate verified.
+    Implicit,
+}
+
+/// An answer: its code and its text (the last line).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reply {
+    pub code: u16,
+    pub text: String,
+}
+
+impl Reply {
+    pub fn temporary(&self) -> bool {
+        (400..500).contains(&self.code)
+    }
+}
+
+/// A failure of the whole attempt: temporary (try again) or permanent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Failure {
+    pub permanent: bool,
+    pub why: String,
+}
+
+impl Failure {
+    pub fn temp(why: impl Into<String>) -> Failure {
+        Failure { permanent: false, why: why.into() }
+    }
+    pub fn perm(why: impl Into<String>) -> Failure {
+        Failure { permanent: true, why: why.into() }
+    }
+    fn of(r: &Reply, what: &str) -> Failure {
+        Failure { permanent: r.code >= 500, why: format!("{what}: {}", r.text) }
+    }
+}
+
+/// What happened to each recipient of a sent message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RcptResult {
+    Accepted,
+    Temporary(String),
+    Permanent(String),
+}
+
+/// One attempt's parameters.
+pub struct Session<'a> {
+    pub helo: &'a str,
+    /// The name the certificate must carry (the exchanger or the smarthost).
+    pub host: &'a str,
+    pub tls: Tls,
+    pub login: Option<(&'a str, Zeroizing<String>)>,
+    pub timeout: Duration,
+    /// Certificate authorities trusted besides the public roots.
+    pub extra_ca: &'a [rustls::pki_types::CertificateDer<'static>],
+}
+
+enum Stream {
+    Plain(TcpStream),
+    Tls(Box<rustls::StreamOwned<rustls::ClientConnection, TcpStream>>),
+    Gone,
+}
+
+struct Conn {
+    s: Stream,
+    buf: Vec<u8>,
+}
+
+impl Conn {
+    fn write(&mut self, b: &[u8]) -> Result<(), Failure> {
+        let r = match &mut self.s {
+            Stream::Plain(s) => s.write_all(b),
+            Stream::Tls(s) => s.write_all(b).and_then(|_| s.flush()),
+            Stream::Gone => Err(std::io::ErrorKind::NotConnected.into()),
+        };
+        r.map_err(|e| Failure::temp(format!("write: {e}")))
+    }
+
+    fn line(&mut self) -> Result<String, Failure> {
+        loop {
+            if let Some(i) = self.buf.windows(2).position(|w| w == b"\r\n") {
+                let l: Vec<u8> = self.buf.drain(..i + 2).collect();
+                return Ok(String::from_utf8_lossy(&l[..i]).into_owned());
+            }
+            if self.buf.len() > 64 * 1024 {
+                return Err(Failure::temp("an answer line longer than 64 KiB"));
+            }
+            let mut b = [0u8; 4096];
+            let n = match &mut self.s {
+                Stream::Plain(s) => s.read(&mut b),
+                Stream::Tls(s) => s.read(&mut b),
+                Stream::Gone => Err(std::io::ErrorKind::NotConnected.into()),
+            }
+            .map_err(|e| Failure::temp(format!("read: {e}")))?;
+            if n == 0 {
+                return Err(Failure::temp("the server closed the connection"));
+            }
+            self.buf.extend_from_slice(&b[..n]);
+        }
+    }
+
+    /// A whole reply; the lines of a multi-line one.
+    fn reply(&mut self) -> Result<(Reply, Vec<String>), Failure> {
+        let mut lines = Vec::new();
+        loop {
+            let l = self.line()?;
+            let code: u16 = l.get(..3).and_then(|c| c.parse().ok()).ok_or_else(|| Failure::temp(format!("not an SMTP answer: {}", l.chars().take(80).collect::<String>())))?;
+            let more = l.as_bytes().get(3) == Some(&b'-');
+            lines.push(l.get(4..).unwrap_or("").to_string());
+            if !more {
+                return Ok((Reply { code, text: l }, lines));
+            }
+        }
+    }
+
+    fn cmd(&mut self, line: &str) -> Result<(Reply, Vec<String>), Failure> {
+        self.write(format!("{line}\r\n").as_bytes())?;
+        self.reply()
+    }
+}
+
+/// Accepts any certificate: opportunistic TLS (RFC 7435) encrypts against
+/// a passive reader; it does not authenticate the exchanger.
+#[derive(Debug)]
+struct AnyCert(Arc<rustls::crypto::CryptoProvider>);
+
+impl rustls::client::danger::ServerCertVerifier for AnyCert {
+    fn verify_server_cert(
+        &self,
+        _: &rustls::pki_types::CertificateDer<'_>,
+        _: &[rustls::pki_types::CertificateDer<'_>],
+        _: &rustls::pki_types::ServerName<'_>,
+        _: &[u8],
+        _: rustls::pki_types::UnixTime,
+    ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
+        Ok(rustls::client::danger::ServerCertVerified::assertion())
+    }
+    fn verify_tls12_signature(&self, m: &[u8], c: &rustls::pki_types::CertificateDer<'_>, d: &rustls::DigitallySignedStruct) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls12_signature(m, c, d, &self.0.signature_verification_algorithms)
+    }
+    fn verify_tls13_signature(&self, m: &[u8], c: &rustls::pki_types::CertificateDer<'_>, d: &rustls::DigitallySignedStruct) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls13_signature(m, c, d, &self.0.signature_verification_algorithms)
+    }
+    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
+        self.0.signature_verification_algorithms.supported_schemes()
+    }
+}
+
+fn tls_wrap(tcp: TcpStream, host: &str, verify: bool, extra_ca: &[rustls::pki_types::CertificateDer<'static>]) -> Result<Stream, Failure> {
+    let provider = fndn_tls::provider();
+    let b = rustls::ClientConfig::builder_with_provider(provider.clone()).with_safe_default_protocol_versions().map_err(|e| Failure::temp(format!("tls: {e}")))?;
+    let cfg = if verify {
+        let mut roots = rustls::RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
+        for c in extra_ca {
+            roots.add(c.clone()).map_err(|e| Failure::perm(format!("tls: a trusted CA: {e}")))?;
+        }
+        b.with_root_certificates(roots).with_no_client_auth()
+    } else {
+        b.dangerous().with_custom_certificate_verifier(Arc::new(AnyCert(provider))).with_no_client_auth()
+    };
+    let name = rustls::pki_types::ServerName::try_from(host.trim_end_matches('.').to_string()).map_err(|e| Failure::perm(format!("tls: {host}: {e}")))?;
+    let conn = rustls::ClientConnection::new(Arc::new(cfg), name).map_err(|e| Failure::temp(format!("tls: {e}")))?;
+    let mut s = rustls::StreamOwned::new(conn, tcp);
+    // the handshake now, so a refused certificate is this attempt's answer
+    while s.conn.is_handshaking() {
+        s.conn.complete_io(&mut s.sock).map_err(|e| Failure::temp(format!("tls handshake with {host}: {e}")))?;
+    }
+    Ok(Stream::Tls(Box::new(s)))
+}
+
+fn b64(data: &[u8]) -> String {
+    use base64::Engine as _;
+    base64::engine::general_purpose::STANDARD.encode(data)
+}
+
+/// The data with every line starting with a dot doubled, CRLF ends, the
+/// final `.` line.
+pub fn dot_stuff(data: &[u8]) -> Vec<u8> {
+    let data = crate::dkim::crlf(data);
+    let mut out = Vec::with_capacity(data.len() + 64);
+    let mut bol = true;
+    for &b in &data {
+        if bol && b == b'.' {
+            out.push(b'.');
+        }
+        out.push(b);
+        bol = b == b'\n';
+    }
+    if !out.ends_with(b"\r\n") {
+        out.extend_from_slice(b"\r\n");
+    }
+    out.extend_from_slice(b".\r\n");
+    out
+}
+
+/// Connects to the first of `addrs` that answers.
+pub fn connect(addrs: &[SocketAddr], timeout: Duration) -> Result<TcpStream, Failure> {
+    let mut last = Failure::temp("no address to connect to");
+    for a in addrs {
+        match TcpStream::connect_timeout(a, timeout) {
+            Ok(s) => {
+                let _ = s.set_read_timeout(Some(timeout));
+                let _ = s.set_write_timeout(Some(timeout));
+                return Ok(s);
+            }
+            Err(e) => last = Failure::temp(format!("connect {a}: {e}")),
+        }
+    }
+    Err(last)
+}
+
+/// Sends one message to `rcpts` over `tcp`. The outer error is a failure
+/// of the whole attempt (no recipient took it); else each recipient's
+/// result.
+pub fn send(tcp: TcpStream, s: &Session<'_>, from: &str, rcpts: &[String], data: &[u8]) -> Result<Vec<RcptResult>, Failure> {
+    send_reply(tcp, s, from, rcpts, data).map(|(r, _)| r)
+}
+
+/// [`send`], and the server's answer to the message (`250 … queued as
+/// <id>`; empty when no recipient was taken).
+pub fn send_reply(tcp: TcpStream, s: &Session<'_>, from: &str, rcpts: &[String], data: &[u8]) -> Result<(Vec<RcptResult>, String), Failure> {
+    let mut c = Conn { s: Stream::Plain(tcp), buf: Vec::new() };
+    if s.tls == Tls::Implicit {
+        let Stream::Plain(t) = std::mem::replace(&mut c.s, Stream::Gone) else { unreachable!() };
+        c.s = tls_wrap(t, s.host, true, s.extra_ca)?;
+    }
+    let (greet, _) = c.reply()?;
+    if greet.code != 220 {
+        return Err(Failure::of(&greet, "greeting"));
+    }
+    let mut ext = ehlo(&mut c, s.helo)?;
+    let offers = |ext: &[String], w: &str| ext.iter().any(|l| l.split_whitespace().next().is_some_and(|k| k.eq_ignore_ascii_case(w)));
+    let mut encrypted = s.tls == Tls::Implicit;
+    match s.tls {
+        Tls::Required | Tls::Opportunistic if offers(&ext, "STARTTLS") => {
+            let (r, _) = c.cmd("STARTTLS")?;
+            if r.code != 220 {
+                if s.tls == Tls::Required {
+                    return Err(Failure::temp(format!("STARTTLS refused: {}", r.text)));
+                }
+            } else {
+                let Stream::Plain(t) = std::mem::replace(&mut c.s, Stream::Gone) else { unreachable!() };
+                c.s = tls_wrap(t, s.host, s.tls == Tls::Required, s.extra_ca)?;
+                c.buf.clear();
+                ext = ehlo(&mut c, s.helo)?;
+                encrypted = true;
+            }
+        }
+        Tls::Required => return Err(Failure::temp(format!("{} offers no STARTTLS and the delivery requires TLS", s.host))),
+        _ => {}
+    }
+    if let Some((user, pw)) = &s.login {
+        if !encrypted {
+            return Err(Failure::perm("a login is never sent without TLS"));
+        }
+        let mechs: Vec<String> = ext.iter().find(|l| l.to_ascii_uppercase().starts_with("AUTH")).map(|l| l.split_whitespace().skip(1).map(|m| m.to_ascii_uppercase()).collect()).unwrap_or_default();
+        if mechs.iter().any(|m| m == "PLAIN") {
+            let mut raw = Zeroizing::new(Vec::new());
+            raw.push(0);
+            raw.extend_from_slice(user.as_bytes());
+            raw.push(0);
+            raw.extend_from_slice(pw.as_bytes());
+            let line = Zeroizing::new(format!("AUTH PLAIN {}", b64(&raw)));
+            let (r, _) = c.cmd(&line)?;
+            if r.code != 235 {
+                return Err(Failure::of(&r, "the login"));
+            }
+        } else if mechs.iter().any(|m| m == "LOGIN") {
+            let (r, _) = c.cmd("AUTH LOGIN")?;
+            if r.code != 334 {
+                return Err(Failure::of(&r, "the login"));
+            }
+            let (r, _) = c.cmd(&b64(user.as_bytes()))?;
+            if r.code != 334 {
+                return Err(Failure::of(&r, "the login"));
+            }
+            let line = Zeroizing::new(b64(pw.as_bytes()));
+            let (r, _) = c.cmd(&line)?;
+            if r.code != 235 {
+                return Err(Failure::of(&r, "the login"));
+            }
+        } else {
+            return Err(Failure::perm("the server offers neither AUTH PLAIN nor AUTH LOGIN"));
+        }
+    }
+    let size = if offers(&ext, "SIZE") { format!(" SIZE={}", data.len()) } else { String::new() };
+    let (r, _) = c.cmd(&format!("MAIL FROM:<{from}>{size}"))?;
+    if r.code != 250 {
+        return Err(Failure::of(&r, "MAIL FROM"));
+    }
+    let mut results = Vec::new();
+    for to in rcpts {
+        let (r, _) = c.cmd(&format!("RCPT TO:<{to}>"))?;
+        results.push(match r.code {
+            250 | 251 => RcptResult::Accepted,
+            c if c >= 500 => RcptResult::Permanent(r.text),
+            _ => RcptResult::Temporary(r.text),
+        });
+    }
+    if !results.contains(&RcptResult::Accepted) {
+        let _ = c.cmd("QUIT");
+        return Ok((results, String::new()));
+    }
+    let (r, _) = c.cmd("DATA")?;
+    if r.code != 354 {
+        return Err(Failure::of(&r, "DATA"));
+    }
+    c.write(&dot_stuff(data))?;
+    let (r, _) = c.reply()?;
+    if r.code != 250 {
+        return Err(Failure::of(&r, "the message"));
+    }
+    let _ = c.cmd("QUIT");
+    Ok((results, r.text))
+}
+
+fn ehlo(c: &mut Conn, helo: &str) -> Result<Vec<String>, Failure> {
+    let (r, lines) = c.cmd(&format!("EHLO {helo}"))?;
+    if r.code == 250 {
+        return Ok(lines.into_iter().skip(1).collect());
+    }
+    let (r, _) = c.cmd(&format!("HELO {helo}"))?;
+    if r.code != 250 {
+        return Err(Failure::of(&r, "HELO"));
+    }
+    Ok(Vec::new())
+}
+
+/// Asks a server for its greeting and EHLO only (the health check of a
+/// smarthost, the listener's own check): the EHLO line on success.
+pub fn probe(addrs: &[SocketAddr], helo: &str, timeout: Duration) -> Result<String, String> {
+    let tcp = connect(addrs, timeout).map_err(|f| f.why)?;
+    let mut c = Conn { s: Stream::Plain(tcp), buf: Vec::new() };
+    let (g, _) = c.reply().map_err(|f| f.why)?;
+    if g.code != 220 {
+        return Err(format!("greeting: {}", g.text));
+    }
+    let (r, _) = c.cmd(&format!("EHLO {helo}")).map_err(|f| f.why)?;
+    let _ = c.cmd("QUIT");
+    if r.code == 250 {
+        Ok(r.text)
+    } else {
+        Err(format!("EHLO: {}", r.text))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dots_are_doubled_and_the_end_marked() {
+        assert_eq!(dot_stuff(b"a\n.b\r\n..c"), b"a\r\n..b\r\n...c\r\n.\r\n");
+        assert_eq!(dot_stuff(b".\r\n"), b"..\r\n.\r\n");
+    }
+}

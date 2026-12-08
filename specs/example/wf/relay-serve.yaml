@@ -1,0 +1,24 @@
+# AO example workflow — the example IS this file.
+# Run it with: scripts/aoex.sh mail example relay-serve
+#
+# THE RELAY AS A SERVICE: on a node it is the unit ao-mail; by hand it is
+# `aoex mail serve` — here run for a minute (the step's time limit) on the
+# settings of $AO_HOME/config/mail/mail.env, its status asked meanwhile.
+
+name: relay-serve
+kind: complex
+group: execute
+card: serve
+description: |-
+  Run the relay for a minute (the unit ao-mail does it for good), ask its status.
+runner: shell
+variables:
+  TIME_LIMIT: '60s'   # how long the relay runs here (the step's time limit)
+tasks:
+- name: serve
+  command: >-
+    aoex mail serve
+  constraints: {time: '${TIME_LIMIT}'}
+- name: status
+  command: >-
+    aoex mail show status

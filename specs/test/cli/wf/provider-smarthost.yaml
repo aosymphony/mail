@@ -1,0 +1,76 @@
+# AO workflow — scenario: provider-smarthost
+#
+# THROUGH A PROVIDER: the delivery set to a smarthost (the provider
+# stand-in on the loopback, no TLS, no login) — a test mail goes there, not
+# to the recipient's exchanger, every recipient in one session; the
+# MailerSend profile fills host, port and STARTTLS (a dry run: nothing is
+# contacted); its password is a safe:// reference shown as the reference,
+# never resolved by show; a login offered over plain text is never sent
+# (the message fails); back to direct, mail goes to the exchanger again.
+name: provider-smarthost
+description: |-
+  Scenario: mail set delivery --mode provider (a smarthost stand-in; the mailersend profile as a dry run: smtp.mailersend.net:587 STARTTLS, the password a safe:// reference), test delivery to the smarthost, show delivery (the reference, no value), a login never sent without TLS (failed), set delivery --mode direct again.
+runner: shell
+variables:
+  WORK: ''   # the scratch for captures. Required.
+sandbox:
+  env:
+    WORK: $CASE_TMP/work
+    AO_HOME: $CASE_TMP/appl
+    AO_DATA: $CASE_TMP/data
+    HOME: $CASE_TMP/user
+tier: single-fake
+audience: quick
+kinds: [cli, unit, integration]
+tasks:
+- name: start-the-fake-estate
+  command: >-
+    set -e; mkdir -p "${WORK}" "${HOME}"; bash "${REPO}/specs/test/cli/fixtures/fake-estate.sh" start "${WORK}/fake"
+- name: through-the-smarthost
+  depends_on: [start-the-fake-estate]
+  command: >-
+    set -e; p=$(cat "${WORK}/fake/provider-port");
+    aoex mail set delivery --mode provider --provider smtp --host 127.0.0.1 --port "$p" --starttls false > "${WORK}/s.txt"; grep -q '^provider   smtp — 127.0.0.1:'"$p"' no TLS' "${WORK}/s.txt";
+    aoex mail test delivery --to ops@example.org > "${WORK}/t.txt"; grep -q 'is delivered' "${WORK}/t.txt";
+    test -s "${WORK}/fake/provider/1.eml"; test ! -e "${WORK}/fake/mx/1.eml";
+    python3 -c 'import json,sys; e=json.load(open(sys.argv[1])); assert e["rcpts"] == ["ops@example.org"], e' "${WORK}/fake/provider/1.json";
+    grep -q '"mode":"provider"' "${AO_DATA}/mail/audit.jsonl"
+- name: mailersend-profile-and-reference
+  depends_on: [through-the-smarthost]
+  command: >-
+    set -e;
+    aoex mail set delivery --mode provider --provider mailersend --smtp-user MS_test@example.net --password-ref 'safe://bao/kv/ao/mail/mailersend#password' --dry-run --output json > "${WORK}/ms.json";
+    python3 -c 'import json,sys; d=json.load(open(sys.argv[1]))["would_set"]["provider"];
+    assert (d["host"], d["port"], d["starttls"], d["ssl"]) == ("smtp.mailersend.net", 587, True, False), d;
+    assert d["password_ref"] == "safe://bao/kv/ao/mail/mailersend#password", d' "${WORK}/ms.json";
+    aoex mail show delivery | grep -q '^provider   smtp — 127.0.0.1'
+- name: no-login-in-plain-text
+  depends_on: [mailersend-profile-and-reference]
+  command: >-
+    set -e; p=$(cat "${WORK}/fake/provider-port");
+    aoex mail set delivery --mode provider --provider smtp --host 127.0.0.1 --port "$p" --starttls false --smtp-user relay --password-ref 'safe://bao/kv/ao/mail/x#password' > /dev/null;
+    aoex mail show delivery > "${WORK}/d.txt"; grep -q '^login      relay — password safe://bao/kv/ao/mail/x#password' "${WORK}/d.txt";
+    printf '#!/bin/sh\nprintf "%%s\\n" s3cret-value\n' > "${WORK}/aoex-safe"; chmod +x "${WORK}/aoex-safe";
+    rc=0; AO_SAFE_BIN="${WORK}/aoex-safe" aoex mail test delivery --to ops@example.org 2> "${WORK}/e1" || rc=$?; test "$rc" -eq 1;
+    grep -q 'a login is never sent without TLS' "${WORK}/e1"; test ! -e "${WORK}/fake/provider/2.eml";
+    ! grep -rq 's3cret-value' "${AO_DATA}" "${AO_HOME}" "${WORK}/e1" || exit 1
+- name: back-to-direct
+  depends_on: [no-login-in-plain-text]
+  command: >-
+    set -e;
+    aoex mail set delivery --mode direct > /dev/null; aoex mail test delivery --to ops@example.net > /dev/null; test -s "${WORK}/fake/mx/1.eml"
+- name: stop-the-fake-estate
+  depends_on: [back-to-direct]
+  command: >-
+    bash "${REPO}/specs/test/cli/fixtures/fake-estate.sh" stop "${WORK}/fake"
+edges:
+- from: start-the-fake-estate
+  to: through-the-smarthost
+- from: through-the-smarthost
+  to: mailersend-profile-and-reference
+- from: mailersend-profile-and-reference
+  to: no-login-in-plain-text
+- from: no-login-in-plain-text
+  to: back-to-direct
+- from: back-to-direct
+  to: stop-the-fake-estate

@@ -1,0 +1,37 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH aoex-mail-show-dns 1  "aoex-mail-show-dns " 
+.SH NAME
+aoex\-mail\-show\-dns \- The DNS records a sender domain needs for the delivery — DKIM, SPF, DMARC (and what dnsm cannot write) — and whether the domain publishes them
+.SH SYNOPSIS
+\fBaoex\-mail\-show\-dns\fR <\fB\-\-domain\fR> [\fB\-\-output\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+The DNS records a sender domain needs for the delivery — DKIM, SPF, DMARC (and what dnsm cannot write) — and whether the domain publishes them.
+.PP
+Asks the resolver for each record: present, missing, differs (an SPF record with another value). Read only; `aoex mail apply dns` writes the missing ones through dnsm. Exit 0; 3 the domain is no domain.
+.SH OPTIONS
+.TP
+\fB\-\-domain\fR \fI<DOMAIN>\fR
+The sender domain (aomation.net)
+.TP
+\fB\-\-output\fR \fI<OUTPUT>\fR [default: text]
+text for a person, json for a program, yaml
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+text
+.IP \(bu 2
+json
+.IP \(bu 2
+yaml
+.RE
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.SH EXTRA
+Examples:
+  aoex mail show dns \-\-domain aomation.net
+  aoex mail show dns \-\-domain aomation.net \-\-output json

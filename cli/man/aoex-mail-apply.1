@@ -1,0 +1,20 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH aoex-mail-apply 1  "aoex-mail-apply " 
+.SH NAME
+aoex\-mail\-apply \- Apply: dns — the records a sender domain lacks, written through dnsm (a dry run unless \-\-dry\-run false)
+.SH SYNOPSIS
+\fBaoex\-mail\-apply\fR [\fB\-h\fR|\fB\-\-help\fR] <\fIsubcommands\fR>
+.SH DESCRIPTION
+Apply: dns — the records a sender domain lacks, written through dnsm (a dry run unless \-\-dry\-run false)
+.SH OPTIONS
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.SH SUBCOMMANDS
+.TP
+aoex\-mail\-apply\-dns(1)
+The records a sender domain lacks (show dns: missing, writable) written through dnsm — `aoex dnsm add record` per record, a dry run unless \-\-dry\-run false
+.TP
+aoex\-mail\-apply\-help(1)
+Print this message or the help of the given subcommand(s)

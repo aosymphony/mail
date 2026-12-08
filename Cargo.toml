@@ -1,0 +1,51 @@
+# Workspace of the family `mail` — AO'S LOCAL MAIL RELAY: the one submission
+# point every AO sender (Keycloak's invites, the notifier, the families)
+# hands its outgoing mail to, and the way it leaves the estate — straight to
+# the recipients' mail exchangers (MX, STARTTLS, DKIM, a queue with retries)
+# or through a mail provider (a smarthost: MailerSend, any SMTP). Outbound
+# only: no mailboxes.
+#
+# lib/core (mail-core)  addresses, the configuration and settings, the
+#                       on-disk queue and its backoff, the SMTP listener,
+#                       the SMTP client, the MX lookup, DKIM signing, the
+#                       delivery worker, the audit, the health contract, the
+#                       DNS records a sender domain needs
+# cli      (aoex-mail)  `aoex mail <verb> <object>` and `aoex mail serve`
+#
+# Cross-repo deps resolve via git tags; local co-dev overrides live in the
+# gitignored .cargo/config.toml [patch] blocks.
+[workspace]
+resolver = "2"
+members = ["lib/core", "cli"]
+
+[workspace.package]
+version      = "1.0.0"
+edition      = "2021"
+rust-version = "1.94.1"
+license      = "MPL-2.0"
+authors      = ["AOmation GmbH <info@aomation.de>"]
+readme       = "README.md"
+
+[workspace.dependencies]
+mail-core    = { path = "lib/core" }
+# THE FLEET POLICY and the CLI surface spec (gen-specs-cli), as every family
+command-spec = { git = "https://github.com/aosymphony/clap.git", tag = "v1.1.50", features = ["clap-bridge"] }
+# the fleet primitives: secret references (safe://) and the hash-chained journal
+fndn-prim    = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.50", features = ["journal"] }
+# THE AO TLS provider (aws-lc-rs, hybrid post-quantum key exchange first) under STARTTLS
+fndn-tls     = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.50" }
+# the health contract every AO daemon serves
+fndn-health  = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.50" }
+clap         = { version = "4", features = ["derive", "env", "string"] }
+clap_mangen  = "0.2"
+serde        = { version = "1", features = ["derive"] }
+serde_json   = "1"
+serde_yaml   = "0.9"
+time         = { version = "0.3", features = ["formatting", "macros"] }
+# DKIM (rsa-sha256), the message ids: the provider the TLS stack uses
+aws-lc-rs    = "1"
+base64       = "0.22"
+zeroize      = "1"
+rustls       = { version = "0.23.44", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12", "logging"] }
+webpki-roots = "0.26"
+tempfile     = "3"

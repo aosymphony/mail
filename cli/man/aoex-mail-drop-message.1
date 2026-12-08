@@ -1,0 +1,35 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH aoex-mail-drop-message 1  "aoex-mail-drop-message " 
+.SH NAME
+aoex\-mail\-drop\-message \- A message taken out of the queue for good, its body with it (a dry run unless \-\-dry\-run false)
+.SH SYNOPSIS
+\fBaoex\-mail\-drop\-message\fR <\fB\-\-id\fR> [\fB\-\-dry\-run\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+A message taken out of the queue for good, its body with it (a dry run unless \-\-dry\-run false).
+.PP
+Audited. Exit 0; 3 no such message.
+.SH OPTIONS
+.TP
+\fB\-\-id\fR \fI<ID>\fR
+The message\*(Aqs id (`show queue`)
+.TP
+\fB\-\-dry\-run\fR [\fI<DRY_RUN>\fR] [default: true]
+true (the default) = say what would change, change nothing; false = make the change
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+true
+.IP \(bu 2
+false
+.RE
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.SH EXTRA
+Examples:
+  aoex mail drop message \-\-id 20261208140000\-1a2b3c4d
+  aoex mail drop message \-\-id 20261208140000\-1a2b3c4d \-\-dry\-run false

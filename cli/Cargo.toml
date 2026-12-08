@@ -1,0 +1,33 @@
+[package]
+name = "aoex-mail"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+readme.workspace = true
+description = "aoex mail — AO's local mail relay: set | show | test delivery, show queue | dns | status, retry | drop message, serve"
+publish = false
+
+[[bin]]
+name = "aoex-mail"
+path = "src/main.rs"
+
+[dependencies]
+mail-core    = { workspace = true }
+fndn-prim    = { workspace = true }
+command-spec = { workspace = true }
+# the message catalogue's one parse and render (msgh_lib::Catalog)
+msgh-lib     = { git = "https://github.com/aosymphony/msgh.git", tag = "v1.1.50" }
+clap         = { workspace = true }
+clap_mangen  = { workspace = true }
+serde        = { workspace = true }
+serde_json   = { workspace = true }
+serde_yaml   = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[build-dependencies]
+# build.rs: the release it was built from (command_spec::release::stamp)
+command-spec = { git = "https://github.com/aosymphony/clap.git", tag = "v1.1.50" }

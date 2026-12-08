@@ -1,0 +1,39 @@
+# AO example workflow — the example IS this file.
+# Run it with: scripts/aoex.sh mail example direct-dkim-dns
+#
+# THE RELAY ON ITS OWN: direct delivery to the recipients' exchangers,
+# signed with the relay's DKIM key; the sender domain's records (DKIM,
+# SPF, DMARC) said, then written through dnsm — its dry run first, the
+# write with --dry-run false.
+
+name: direct-dkim-dns
+kind: complex
+group: execute
+card: apply dns
+description: |-
+  Set direct delivery with a DKIM signer (the key generated), show the DNS records the domain needs, write the missing ones through dnsm (a dry run here), send a test mail through the running relay.
+runner: shell
+variables:
+  DOMAIN: 'aomation.net'      # --domain: the sender domain
+  SELECTOR: 'ao1'             # --dkim-selector: the key's name in DNS
+  TO: 'info@aomation.de'      # --to: who gets the test mail
+tasks:
+- name: set
+  command: >-
+    aoex mail set delivery --mode direct --dkim-domain "${DOMAIN}" --dkim-selector "${SELECTOR}"
+- name: records
+  command: >-
+    aoex mail show dns --domain "${DOMAIN}"
+- name: apply
+  command: >-
+    aoex mail apply dns --domain "${DOMAIN}"
+- name: test
+  command: >-
+    aoex mail test delivery --to "${TO}" --via relay --wait-for 60
+edges:
+- from: set
+  to: records
+- from: records
+  to: apply
+- from: apply
+  to: test

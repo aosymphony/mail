@@ -1,0 +1,98 @@
+# AO workflow — scenario: direct-dkim
+#
+# DIRECT DELIVERY, SIGNED: against the fake estate (a name server stand-in
+# answering example.net's MX, an exchanger stand-in on the loopback) the
+# delivery is set to direct with a DKIM signer — first as a dry run (no
+# file, no key), then for real (the key generated 0600); a test mail is
+# delivered to the exchanger with a DKIM-Signature and a Received line;
+# show dns names the DKIM record (missing), the SPF record (differs from
+# the published one) and DMARC; the refusals: a provider without a host, a
+# password that is a value, an address that is none. The audit holds the
+# domains, never the local part.
+name: direct-dkim
+description: |-
+  Scenario: mail set delivery --mode direct with DKIM (dry run, then set; the key generated 0600), show delivery, test delivery to a stand-in exchanger (delivered, DKIM-Signature, Received), show dns (dkim missing, spf differs, dmarc missing); refusals MAIL1002E (provider without host, password as a value), MAIL1012E (no address); the audit holds domains only.
+runner: shell
+variables:
+  WORK: ''   # the scratch for captures. Required.
+sandbox:
+  env:
+    WORK: $CASE_TMP/work
+    AO_HOME: $CASE_TMP/appl
+    AO_DATA: $CASE_TMP/data
+    HOME: $CASE_TMP/user
+tier: single-fake
+audience: quick
+kinds: [cli, unit, integration]
+tasks:
+- name: start-the-fake-estate
+  command: >-
+    set -e; mkdir -p "${WORK}" "${HOME}"; bash "${REPO}/specs/test/cli/fixtures/fake-estate.sh" start "${WORK}/fake"
+- name: set-delivery-direct-signed
+  depends_on: [start-the-fake-estate]
+  command: >-
+    set -e;
+    aoex mail show delivery > "${WORK}/d0.txt"; grep -q '^delivery   direct (no delivery file yet' "${WORK}/d0.txt";
+    aoex mail set delivery --mode direct --dkim-domain example.net --dkim-selector ao1 --dry-run > "${WORK}/dry.txt";
+    grep -q '^MAIL8120I DRY RUN: nothing changed — set delivery' "${WORK}/dry.txt"; grep -q 'a DKIM key would be generated' "${WORK}/dry.txt";
+    test ! -e "${AO_HOME}/config/mail/mail.yaml"; test ! -e "${AO_DATA}/mail/dkim/example.net.ao1.pem";
+    aoex mail set delivery --mode direct --dkim-domain example.net --dkim-selector ao1 > "${WORK}/set.txt"; grep -q '^MAIL1003I the delivery is set: mode direct' "${WORK}/set.txt";
+    test "$(stat -c %a "${AO_DATA}/mail/dkim/example.net.ao1.pem")" = 600;
+    aoex mail show delivery --output json > "${WORK}/d1.json";
+    python3 -c 'import json,sys; d=json.load(open(sys.argv[1]));
+    assert (d["mode"], d["dkim"]["domain"], d["dkim"]["selector"], d["direct"]["tls"], d["direct"]["rate_per_domain"]) == ("direct", "example.net", "ao1", "opportunistic", 30), d;
+    assert d["written"] is True and "provider" not in d, d' "${WORK}/d1.json"
+- name: test-mail-delivered-signed
+  depends_on: [set-delivery-direct-signed]
+  command: >-
+    set -e;
+    aoex mail test delivery --to ops@example.net > "${WORK}/t.txt"; grep -q '^MAIL1008I the test mail .* to …@example.net is delivered' "${WORK}/t.txt";
+    test -s "${WORK}/fake/mx/1.eml"; head -1 "${WORK}/fake/mx/1.eml" | grep -q '^DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=example.net; s=ao1;';
+    grep -q '^Received: from aoex-mail-test (\[127.0.0.1\])' "${WORK}/fake/mx/1.eml";
+    python3 -c 'import json,sys; e=json.load(open(sys.argv[1])); assert e["rcpts"] == ["ops@example.net"] and e["from"] == "noreply@example.net", e' "${WORK}/fake/mx/1.json";
+    aoex mail show queue > "${WORK}/q.txt"; grep -q '^the queue is empty' "${WORK}/q.txt"
+- name: show-dns-needed-records
+  depends_on: [test-mail-delivered-signed]
+  command: >-
+    set -e;
+    aoex mail show dns --domain example.net > "${WORK}/dns.txt"; cat "${WORK}/dns.txt";
+    grep -q '^dkim  *ao1._domainkey.example.net  *TXT  *missing  *v=DKIM1; k=rsa; p=MII' "${WORK}/dns.txt";
+    grep -q '^spf  *example.net  *TXT  *differs  *v=spf1 a:relay.example.net -all' "${WORK}/dns.txt"; grep -q 'published: v=spf1 -all' "${WORK}/dns.txt";
+    grep -q '^dmarc  *_dmarc.example.net  *TXT  *missing' "${WORK}/dns.txt";
+    aoex mail show dns --domain example.net --output json > "${WORK}/dns.json";
+    python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); k={r["kind"]: r for r in d["records"]};
+    assert k["ptr"]["writable"] is False and k["dkim"]["writable"] is True, k' "${WORK}/dns.json"
+- name: refusals
+  depends_on: [show-dns-needed-records]
+  command: >-
+    set -e;
+    rc=0; aoex mail set delivery --mode provider --provider smtp 2> "${WORK}/e1" || rc=$?; test "$rc" -eq 3; grep -q '^MAIL1002E the delivery is refused — --provider smtp needs --host' "${WORK}/e1";
+    rc=0; aoex mail set delivery --mode provider --provider mailersend --smtp-user u --password-ref hunter2 2> "${WORK}/e2" || rc=$?; test "$rc" -eq 3; grep -q 'safe:// reference only' "${WORK}/e2"; ! grep -q hunter2 "${WORK}/e2" || exit 1;
+    rc=0; aoex mail set delivery --mode direct --host smtp.example.org 2> "${WORK}/e3" || rc=$?; test "$rc" -eq 3; grep -q "are provider mode's" "${WORK}/e3";
+    rc=0; aoex mail test delivery --to nobody 2> "${WORK}/e4" || rc=$?; test "$rc" -eq 3; grep -q '^MAIL1012E nobody: no mail address' "${WORK}/e4";
+    rc=0; aoex mail show dns --domain 'not a domain' 2> "${WORK}/e5" || rc=$?; test "$rc" -eq 3; grep -q '^MAIL1009E' "${WORK}/e5";
+    aoex mail show delivery --output json | python3 -c 'import json,sys; assert json.load(sys.stdin)["mode"] == "direct"'
+- name: audit-domains-only
+  depends_on: [refusals]
+  command: >-
+    set -e;
+    grep -q '"action":"delivery-set"' "${AO_DATA}/mail/audit.jsonl"; grep -q '"action":"delivered"' "${AO_DATA}/mail/audit.jsonl";
+    ! grep -q 'ops@' "${AO_DATA}/mail/audit.jsonl" || exit 1; ! grep -q 'noreply@' "${AO_DATA}/mail/audit.jsonl" || exit 1;
+    test "$(stat -c %a "${AO_DATA}/mail/audit.jsonl")" = 600
+- name: stop-the-fake-estate
+  depends_on: [audit-domains-only]
+  command: >-
+    bash "${REPO}/specs/test/cli/fixtures/fake-estate.sh" stop "${WORK}/fake"
+edges:
+- from: start-the-fake-estate
+  to: set-delivery-direct-signed
+- from: set-delivery-direct-signed
+  to: test-mail-delivered-signed
+- from: test-mail-delivered-signed
+  to: show-dns-needed-records
+- from: show-dns-needed-records
+  to: refusals
+- from: refusals
+  to: audit-domains-only
+- from: audit-domains-only
+  to: stop-the-fake-estate

@@ -1,0 +1,51 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH aoex-mail-show-queue 1  "aoex-mail-show-queue " 
+.SH NAME
+aoex\-mail\-show\-queue \- The messages in the queue: id, state, age, attempts, the next attempt, the recipients\*(Aq domains, the last answer
+.SH SYNOPSIS
+\fBaoex\-mail\-show\-queue\fR [\fB\-\-state\fR] [\fB\-\-output\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+The messages in the queue: id, state, age, attempts, the next attempt, the recipients\*(Aq domains, the last answer.
+.PP
+Read only. Recipients are shown by their domain (…@example.org), never by their address. Exit 0.
+.SH OPTIONS
+.TP
+\fB\-\-state\fR \fI<STATE>\fR [default: all]
+all, queued (not tried yet), deferred (waiting for the next attempt), failed (refused or expired)
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+all
+.IP \(bu 2
+queued
+.IP \(bu 2
+deferred
+.IP \(bu 2
+failed
+.RE
+.TP
+\fB\-\-output\fR \fI<OUTPUT>\fR [default: text]
+text for a person, json for a program, yaml
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+text
+.IP \(bu 2
+json
+.IP \(bu 2
+yaml
+.RE
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.SH EXTRA
+Examples:
+  aoex mail show queue
+  aoex mail show queue \-\-state failed \-\-output json

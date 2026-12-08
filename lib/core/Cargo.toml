@@ -1,0 +1,37 @@
+[package]
+name = "mail-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+readme.workspace = true
+description = "AO mail — the local mail relay's core: the SMTP listener, the on-disk queue with retries and expiry, direct delivery (MX, STARTTLS, DKIM, a rate per domain) or a provider (smarthost), the audit, the health contract"
+publish = false
+
+[lib]
+name = "mail_core"
+path = "src/lib.rs"
+
+[features]
+# the throw-away SMTP server of the tests (sink): an exchanger's or a provider's stand-in
+testkit = []
+
+[dependencies]
+fndn-prim    = { workspace = true }
+fndn-tls     = { workspace = true }
+fndn-health  = { workspace = true }
+serde        = { workspace = true }
+serde_json   = { workspace = true }
+serde_yaml   = { workspace = true }
+time         = { workspace = true }
+aws-lc-rs    = { workspace = true }
+base64       = { workspace = true }
+zeroize      = { workspace = true }
+rustls       = { workspace = true }
+webpki-roots = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+mail-core = { path = ".", features = ["testkit"] }
+fndn-tls = { workspace = true, features = ["testkit"] }

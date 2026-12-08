@@ -1,0 +1,37 @@
+# AO example workflow — the example IS this file.
+# Run it with: scripts/aoex.sh mail example queue-care
+#
+# WHAT WAITS: the queue's failed messages listed, one of them tried again
+# now, another dropped (a dry run unless --dry-run false), the relay's
+# status after.
+
+name: queue-care
+kind: complex
+group: execute
+card: show queue
+description: |-
+  List the failed messages, retry one, drop one (a dry run), show the relay's status.
+runner: shell
+variables:
+  RETRY_ID: ''   # --id: the message to try again (show queue)
+  DROP_ID: ''    # --id: the message to drop (show queue)
+tasks:
+- name: failed
+  command: >-
+    aoex mail show queue --state failed
+- name: retry
+  command: >-
+    aoex mail retry message --id "${RETRY_ID}"
+- name: drop
+  command: >-
+    aoex mail drop message --id "${DROP_ID}"
+- name: status
+  command: >-
+    aoex mail show status
+edges:
+- from: failed
+  to: retry
+- from: retry
+  to: drop
+- from: drop
+  to: status

@@ -1,0 +1,185 @@
+# THE SETTINGS CATALOGUE of the family mail — the format is the fleet's
+# (owned by ao-cfgs, `cfgs-lib`). `aoex cfgs help mail` shows it; `aoex cfgs
+# set kv <key> <value>` changes a setting in the file it lives in.
+#
+# Every setting lives in `$AO_HOME/config/mail/mail.env` (store env-file:
+# NAME=value lines read by every aoex-mail process; a value in the process
+# environment wins). The relay daemon reads them at its start (restart
+# ao-mail); a command at its next run. HOW the relay delivers (direct or a
+# provider, the DKIM signer) is no setting: it is the delivery file
+# `aoex mail set delivery` writes (mail.yaml, the first setting).
+family: mail
+settings:
+  - key: mail.config.file
+    group: connections
+    scope: estate
+    store: env-file
+    file: config/mail/mail.env
+    env: AO_MAIL_CONFIG_FILE
+    label: delivery file
+    type: path
+    default: ""
+    help: >-
+      The delivery file `aoex mail set delivery` writes and the relay
+      reads at every delivery (the mode, the smarthost and its
+      password's reference, direct mode's TLS and rate, the DKIM
+      signer). Empty = `$AO_HOME/config/mail/mail.yaml`.
+    applies: [next-command]
+  - key: mail.listen
+    group: connections
+    scope: estate
+    store: env-file
+    file: config/mail/mail.env
+    env: AO_MAIL_LISTEN
+    label: submission address(es)
+    type: string
+    default: "127.0.0.1:2525"
+    help: >-
+      Where the relay takes mail (plain SMTP, no login): one or more
+      <ip>:<port>, comma-separated. The loopback is enough on a node
+      whose senders run there (Keycloak on the host network, the
+      notifier); add the node's own address on the AO node network
+      (192.168.201.<n>:2525) when another node submits. Never a public
+      address: who may submit is where they connect from.
+    applies: [next-command, "restart:ao-mail.service"]
+  - key: mail.allow
+    group: security
+    scope: estate
+    store: env-file
+    file: config/mail/mail.env
+    env: AO_MAIL_ALLOW
+    label: clients that may submit
+    type: string
+    default: "127.0.0.0/8, ::1/128, 192.168.201.0/24"
+    help: >-
+      The address ranges a client may submit from (comma-separated
+      <ip>/<bits>); any other is answered 554 at connect and nothing
+      else. The default is the node itself and the AO node network (the
+      firewall zone aonodes): the relay is never an open relay.
+    applies: ["restart:ao-mail.service"]
+  - key: mail.health.listen
+    group: connections
+    scope: estate
+    store: env-file
+    file: config/mail/mail.env
+    env: AO_MAIL_HEALTH_LISTEN
+    label: health address
+    type: string
+    default: "127.0.0.1:7474"
+    help: >-
+      Where the relay answers the health contract (/health/live,
+      /health/ready, /health in application/health+json); `off` = no
+      health listener. An address already taken is said once and the
+      relay runs on.
+    applies: ["restart:ao-mail.service"]
+  - key: mail.expiry
+    group: runs
+    scope: estate
+    store: env-file
+    file: config/mail/mail.env
+    env: AO_MAIL_EXPIRY
+    label: expiry (seconds)
+    type: int
+    default: 172800
+    help: >-
+      Seconds a message may wait undelivered (retries 1 min, 5 min, 15
+      min, 30 min, 1 h, 2 h, then every 4 h); past it the message fails
+      and a bounce notice goes to mail.bounce-to. 172800 = 48 hours.
+    applies: [next-command, "restart:ao-mail.service"]
+  - key: mail.max-size
+    group: runs
+    scope: estate
+    store: env-file
+    file: config/mail/mail.env
+    env: AO_MAIL_MAX_SIZE
+    label: largest message (bytes)
+    type: int
+    default: 10485760
+    help: >-
+      The largest message the relay takes (552 above it); 10485760 = 10
+      MiB.
+    applies: ["restart:ao-mail.service"]
+  - key: mail.bounce-to
+    group: runs
+    scope: estate
+    store: env-file
+    file: config/mail/mail.env
+    env: AO_MAIL_BOUNCE_TO
+    label: bounce notices to
+    type: string
+    default: ""
+    help: >-
+      The address a failed message's notice goes to (its id, the
+      domains, the reason — never the message). Empty = none: a failed
+      message is kept in $AO_DATA/mail/failed and shown by `aoex mail
+      show queue --state failed` (noreply senders have no mailbox to
+      bounce to).
+    applies: [next-command, "restart:ao-mail.service"]
+  - key: mail.helo
+    group: connections
+    scope: estate
+    store: env-file
+    file: config/mail/mail.env
+    env: AO_MAIL_HELO
+    label: HELO name
+    type: string
+    default: ""
+    help: >-
+      The name the relay greets other servers with and signs its
+      Received lines with; direct delivery's SPF record names it (`aoex
+      mail show dns`). It should be the node's public name with a
+      matching reverse name. Empty = the node's host name.
+    applies: [next-command, "restart:ao-mail.service"]
+  - key: mail.timeout
+    group: connections
+    scope: estate
+    store: env-file
+    file: config/mail/mail.env
+    env: AO_MAIL_TIMEOUT
+    label: SMTP timeout (seconds)
+    type: int
+    default: 60
+    help: >-
+      Seconds one step of a delivery (connect, an answer) may take, 1 to
+      600.
+    applies: [next-command, "restart:ao-mail.service"]
+  - key: mail.mx-port
+    group: connections
+    scope: estate
+    store: env-file
+    file: config/mail/mail.env
+    env: AO_MAIL_MX_PORT
+    label: exchangers' port
+    type: int
+    default: 25
+    help: >-
+      The port direct delivery connects to at a recipient's exchanger:
+      25. Another only for a test exchanger.
+    applies: [next-command, "restart:ao-mail.service"]
+  - key: mail.resolver
+    group: connections
+    scope: estate
+    store: env-file
+    file: config/mail/mail.env
+    env: AO_MAIL_RESOLVER
+    label: resolver
+    type: string
+    default: ""
+    help: >-
+      The DNS servers the MX lookup asks (<ip> or <ip>:<port>, comma-
+      separated). Empty = the nameserver lines of /etc/resolv.conf.
+    applies: [next-command, "restart:ao-mail.service"]
+  - key: mail.tls.ca-file
+    group: security
+    scope: estate
+    store: env-file
+    file: config/mail/mail.env
+    env: AO_MAIL_CA_FILE
+    label: trusted CA file
+    type: path
+    default: ""
+    help: >-
+      A PEM file of certificate authorities a verified TLS connection
+      trusts besides the public roots (a smarthost behind a private CA).
+      Empty = the public roots only.
+    applies: [next-command, "restart:ao-mail.service"]

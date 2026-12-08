@@ -1,0 +1,34 @@
+# Native systemd unit — AO'S LOCAL MAIL RELAY on this node (family mail):
+# `aoex mail serve` takes mail on the submission address (mail.listen,
+# 127.0.0.1:2525; clients from mail.allow only), keeps it in the queue
+# $AO_DATA/mail/queue and delivers it by the delivery file
+# ($AO_HOME/config/mail/mail.yaml: direct to the recipients' exchangers, or
+# through a provider's smarthost). The health contract on mail.health.listen
+# (127.0.0.1:7474). Settings: $AO_HOME/config/mail/mail.env (cfgs mail.*).
+# Install with the family: `scripts/aoex.sh mail install host units`, then
+#   sudo systemctl daemon-reload && sudo systemctl enable --now ao-mail.service
+[Unit]
+Description=AO mail — the local mail relay (submission, queue, delivery)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# The application owner (deployment-layout ownership model): it reads the
+# delivery file, writes its queue and audit under $AO_DATA/mail; the
+# provider's password is resolved through safe at send time (family mail).
+User=ao-mail
+Group=ao
+Environment=AO_FAMILY=mail
+# THE ESTATE'S ROOTS FROM ITS CONFIG (user-ruled 2026-09-27)
+EnvironmentFile=/usr/local/config/ao.env
+Environment=PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+ExecStart=/usr/local/bin/aoex-mail serve
+Restart=on-failure
+RestartSec=10
+# a port above 1024 on the loopback and the node network: no privilege
+NoNewPrivileges=yes
+ProtectSystem=full
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

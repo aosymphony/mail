@@ -1,0 +1,40 @@
+# AO example workflow — the example IS this file.
+# Run it with: scripts/aoex.sh mail example provider-mailersend
+#
+# THE RELAY THROUGH MAILERSEND (the runbook mail-relay.md, part C): the
+# MailerSend SMTP user's password is in OpenBao first; the delivery names
+# it by reference; a test mail proves the path; the relay's status shows
+# it. Every AO sender keeps submitting to the local relay — only the relay
+# knows the provider.
+
+name: provider-mailersend
+kind: complex
+group: execute
+card: set delivery
+description: |-
+  Set the relay's delivery to MailerSend (its profile: smtp.mailersend.net:587, STARTTLS), the password a safe:// reference; show it; send a test mail; show the relay's status.
+runner: shell
+variables:
+  SMTP_USER: 'MS_xxxxxx@aomation.net'                       # --smtp-user: MailerSend's SMTP user
+  PASSWORD_REF: 'safe://bao/kv/ao/mail/mailersend#password'  # --password-ref: where OpenBao keeps its password
+  TO: 'info@aomation.de'                                     # --to: who gets the test mail
+tasks:
+- name: set
+  command: >-
+    aoex mail set delivery --mode provider --provider mailersend --smtp-user "${SMTP_USER}" --password-ref "${PASSWORD_REF}"
+- name: show
+  command: >-
+    aoex mail show delivery
+- name: test
+  command: >-
+    aoex mail test delivery --to "${TO}" --from noreply@aomation.net
+- name: status
+  command: >-
+    aoex mail show status
+edges:
+- from: set
+  to: show
+- from: show
+  to: test
+- from: test
+  to: status

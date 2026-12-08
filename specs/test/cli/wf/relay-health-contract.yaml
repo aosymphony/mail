@@ -1,0 +1,89 @@
+# AO workflow — scenario: relay-health-contract
+#
+# THE RELAY AS A DAEMON: `aoex mail serve` starts on the fake estate's free
+# loopback ports; its three health answers are application/health+json
+# (live and ready 200 with the submission listener answering EHLO); a test
+# mail goes the way every sender's does (`--via relay`: submitted to the
+# listener, the relay delivers it, its outcome read from the audit); show
+# status says running and ready. Restarted with mail.allow naming another
+# network, the relay refuses the loopback at connect (554, nothing queued).
+# Stopped, show status says it does not answer (exit 1) and readiness has
+# no answer.
+name: relay-health-contract
+description: |-
+  Scenario: mail serve — /health/live, /health/ready, /health in application/health+json (pass; submission:ehlo, queue:writable, queue:oldest); test delivery --via relay delivered through the listener; show status running/ready; mail.allow refusing the loopback (554, MAIL1013E, nothing queued); stopped → show status exit 1, no health answer.
+runner: shell
+variables:
+  WORK: ''   # the scratch for captures. Required.
+sandbox:
+  env:
+    WORK: $CASE_TMP/work
+    AO_HOME: $CASE_TMP/appl
+    AO_DATA: $CASE_TMP/data
+    HOME: $CASE_TMP/user
+tier: single-fake
+audience: quick
+kinds: [cli, integration, stress]
+tasks:
+- name: start-the-fake-estate-and-the-relay
+  command: >-
+    set -e; mkdir -p "${WORK}" "${HOME}"; bash "${REPO}/specs/test/cli/fixtures/fake-estate.sh" start "${WORK}/fake";
+    setsid aoex mail serve > "${WORK}/relay.log" 2>&1 < /dev/null & echo $! > "${WORK}/fake/relay-pid";
+    for _ in $(seq 100); do aoex mail show status > /dev/null 2>&1 && break; sleep 0.1; done; aoex mail show status
+- name: three-health-answers
+  depends_on: [start-the-fake-estate-and-the-relay]
+  command: >-
+    set -e;
+    python3 -c 'import json,sys,urllib.request; base="http://127.0.0.1:"+open(sys.argv[1]).read().strip();
+    r={p: urllib.request.urlopen(base+p, timeout=5) for p in ("/health/live", "/health/ready", "/health")};
+    assert all(x.status == 200 and x.headers["Content-Type"].startswith("application/health+json") for x in r.values()), r;
+    full=json.load(r["/health"]); c=full["checks"];
+    assert full["status"] == "pass" and full["serviceId"] == "ao-mail", full;
+    assert {"process:uptime", "queue:writable", "submission:ehlo", "queue:oldest", "delivery:provider"} <= set(c), c.keys();
+    assert c["submission:ehlo"][0]["probe"] == "request" and c["submission:ehlo"][0]["status"] == "pass", c' "${WORK}/fake/health-port"
+- name: test-mail-through-the-listener
+  depends_on: [three-health-answers]
+  command: >-
+    set -e;
+    aoex mail test delivery --to ops@example.net --via relay --wait-for 20 > "${WORK}/t.txt"; grep -q 'is delivered' "${WORK}/t.txt";
+    grep -q '^Received: from aoex-mail-test (\[127.0.0.1\])' "${WORK}/fake/mx/1.eml";
+    grep -q '"event":"queued"' "${WORK}/relay.log"; grep -q '"action":"delivered"' "${WORK}/relay.log"; ! grep -q 'ops@' "${WORK}/relay.log" || exit 1;
+    aoex mail show status --output json | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["running"] and d["ready"] and d["mode"] == "direct", d'
+- name: twenty-senders-at-once
+  depends_on: [test-mail-through-the-listener]
+  command: >-
+    set -e;
+    for i in $(seq 20); do aoex mail test delivery --to "load$i@example.net" --via relay --wait-for 30 > "${WORK}/load$i.txt" 2>&1 & done; wait;
+    test "$(cat "${WORK}"/load*.txt | grep -c 'is delivered')" -eq 20; test "$(ls "${WORK}/fake/mx/"*.eml | wc -l)" -eq 21;
+    aoex mail show queue | grep -q '^the queue is empty'
+- name: a-stranger-is-refused
+  depends_on: [twenty-senders-at-once]
+  command: >-
+    set -e; kill "$(cat "${WORK}/fake/relay-pid")"; sleep 0.3;
+    AO_MAIL_ALLOW=192.0.2.0/24 setsid aoex mail serve > "${WORK}/relay2.log" 2>&1 < /dev/null & echo $! > "${WORK}/fake/relay-pid";
+    for _ in $(seq 100); do python3 -c 'import socket,sys; socket.create_connection(("127.0.0.1", int(open(sys.argv[1]).read())), 1)' "${WORK}/fake/submit-port" 2>/dev/null && break; sleep 0.1; done;
+    rc=0; aoex mail test delivery --to ops@example.net --via relay 2> "${WORK}/e1" || rc=$?; test "$rc" -eq 3; grep -q '^MAIL1013E .* 554 5.7.1' "${WORK}/e1";
+    test -z "$(ls "${AO_DATA}/mail/queue/")"; grep -q '"event":"refused"' "${WORK}/relay2.log"
+- name: stopped-relay-is-said
+  depends_on: [a-stranger-is-refused]
+  command: >-
+    set -e; kill "$(cat "${WORK}/fake/relay-pid")"; rm -f "${WORK}/fake/relay-pid"; sleep 0.3;
+    rc=0; aoex mail show status > "${WORK}/s.txt" || rc=$?; test "$rc" -eq 1; grep -q '^relay      not answering' "${WORK}/s.txt";
+    ! python3 -c 'import sys,urllib.request; urllib.request.urlopen("http://127.0.0.1:"+open(sys.argv[1]).read().strip()+"/health/ready", timeout=2)' "${WORK}/fake/health-port" 2>/dev/null || exit 1
+- name: stop-the-fake-estate
+  depends_on: [stopped-relay-is-said]
+  command: >-
+    bash "${REPO}/specs/test/cli/fixtures/fake-estate.sh" stop "${WORK}/fake"
+edges:
+- from: start-the-fake-estate-and-the-relay
+  to: three-health-answers
+- from: three-health-answers
+  to: test-mail-through-the-listener
+- from: test-mail-through-the-listener
+  to: twenty-senders-at-once
+- from: twenty-senders-at-once
+  to: a-stranger-is-refused
+- from: a-stranger-is-refused
+  to: stopped-relay-is-said
+- from: stopped-relay-is-said
+  to: stop-the-fake-estate

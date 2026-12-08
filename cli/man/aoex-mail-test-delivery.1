@@ -1,0 +1,40 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH aoex-mail-test-delivery 1  "aoex-mail-test-delivery " 
+.SH NAME
+aoex\-mail\-test\-delivery \- A test mail through the delivery now: queued, delivered at once, the outcome said (delivered, deferred with the reason, failed)
+.SH SYNOPSIS
+\fBaoex\-mail\-test\-delivery\fR <\fB\-\-to\fR> [\fB\-\-from\fR] [\fB\-\-output\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+A test mail through the delivery now: queued, delivered at once, the outcome said (delivered, deferred with the reason, failed).
+.PP
+The mail says it is AO\*(Aqs test. It goes through the same path as every message (DKIM, TLS, the provider\*(Aqs login); a deferred one stays in the queue for the relay (`drop message` takes it out). Audited by domain. Exit 0 delivered; 1 deferred or failed; 3 refused.
+.SH OPTIONS
+.TP
+\fB\-\-to\fR \fI<TO>\fR
+The address the test mail goes to
+.TP
+\fB\-\-from\fR \fI<FROM>\fR [default: ]
+The sender; empty = noreply@ the DKIM domain, else noreply@ the relay\*(Aqs HELO name
+.TP
+\fB\-\-output\fR \fI<OUTPUT>\fR [default: text]
+text for a person, json for a program, yaml
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+text
+.IP \(bu 2
+json
+.IP \(bu 2
+yaml
+.RE
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.SH EXTRA
+Examples:
+  aoex mail test delivery \-\-to ops@aomation.de
+  aoex mail test delivery \-\-to ops@aomation.de \-\-from noreply@aomation.net

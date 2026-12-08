@@ -1,0 +1,59 @@
+# AO workflow — scenario: dns-through-dnsm
+#
+# THE SENDER DOMAIN'S RECORDS, WRITTEN THROUGH DNSM: with a DKIM signer
+# set, show dns says the DKIM and DMARC records are missing and the SPF
+# record differs; apply dns is dnsm's dry run first (the ClouDNS stand-in's
+# log holds reads only), then for real: dnsm adds the DKIM and DMARC
+# records (the long DKIM value split into strings by the provider), the
+# differing SPF record is not written beside the published one; show dns
+# then reads both as present from the name server.
+name: dns-through-dnsm
+description: |-
+  Scenario: mail show dns, apply dns (dnsm's dry run, then --dry-run false: aoex dnsm add record against the ClouDNS stand-in — dkim and dmarc added, spf differs and is left with MAIL1011W), show dns present; needs aoex-dnsm.
+runner: shell
+variables:
+  WORK: ''   # the scratch for captures. Required.
+sandbox:
+  env:
+    WORK: $CASE_TMP/work
+    AO_HOME: $CASE_TMP/appl
+    AO_DATA: $CASE_TMP/data
+    HOME: $CASE_TMP/user
+tier: single-fake
+audience: quick
+kinds: [cli, integration]
+tasks:
+- name: start-the-fake-estate
+  command: >-
+    set -e; mkdir -p "${WORK}" "${HOME}"; bash "${REPO}/specs/test/cli/fixtures/fake-estate.sh" start "${WORK}/fake";
+    aoex mail set delivery --mode direct --dkim-domain example.net --dkim-selector ao1 > /dev/null
+- name: apply-dry-run-then-for-real
+  depends_on: [start-the-fake-estate]
+  command: >-
+    set -e;
+    aoex mail apply dns --domain example.net > "${WORK}/a1.txt" 2> "${WORK}/a1.err"; cat "${WORK}/a1.txt";
+    grep -q '^MAIL8120I DRY RUN: nothing changed — apply dns' "${WORK}/a1.txt"; grep -q '^dkim  *ao1._domainkey.example.net  *would add' "${WORK}/a1.txt";
+    grep -q '^MAIL1011W record example.net: publishes another value' "${WORK}/a1.err";
+    ! grep -q '^add-record' "${WORK}/fake/api.log" || exit 1;
+    aoex mail apply dns --domain example.net --dry-run false > "${WORK}/a2.txt" 2> /dev/null; cat "${WORK}/a2.txt";
+    grep -q '^dkim  *ao1._domainkey.example.net  *added' "${WORK}/a2.txt"; grep -q '^dmarc  *_dmarc.example.net  *added' "${WORK}/a2.txt"; grep -q '^spf  *example.net  *differs: not written' "${WORK}/a2.txt";
+    test "$(grep -c '^add-record' "${WORK}/fake/api.log")" -eq 2; grep -q '"action":"dns-applied"' "${AO_DATA}/mail/audit.jsonl"
+- name: published-now
+  depends_on: [apply-dry-run-then-for-real]
+  command: >-
+    set -e;
+    aoex mail show dns --domain example.net > "${WORK}/dns.txt"; cat "${WORK}/dns.txt";
+    grep -q '^dkim  *ao1._domainkey.example.net  *TXT  *present' "${WORK}/dns.txt"; grep -q '^dmarc  *_dmarc.example.net  *TXT  *present' "${WORK}/dns.txt";
+    aoex mail apply dns --domain example.net --dry-run false > "${WORK}/a3.txt" 2> /dev/null; grep -q '^dkim  *ao1._domainkey.example.net  *present' "${WORK}/a3.txt";
+    test "$(grep -c '^add-record' "${WORK}/fake/api.log")" -eq 2
+- name: stop-the-fake-estate
+  depends_on: [published-now]
+  command: >-
+    bash "${REPO}/specs/test/cli/fixtures/fake-estate.sh" stop "${WORK}/fake"
+edges:
+- from: start-the-fake-estate
+  to: apply-dry-run-then-for-real
+- from: apply-dry-run-then-for-real
+  to: published-now
+- from: published-now
+  to: stop-the-fake-estate

@@ -1,0 +1,56 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH aoex-mail-apply-dns 1  "aoex-mail-apply-dns " 
+.SH NAME
+aoex\-mail\-apply\-dns \- The records a sender domain lacks (show dns: missing, writable) written through dnsm — `aoex dnsm add record` per record, a dry run unless \-\-dry\-run false
+.SH SYNOPSIS
+\fBaoex\-mail\-apply\-dns\fR <\fB\-\-domain\fR> [\fB\-\-zone\fR] [\fB\-\-changes\-approval\fR] [\fB\-\-dry\-run\fR] [\fB\-\-output\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+The records a sender domain lacks (show dns: missing, writable) written through dnsm — `aoex dnsm add record` per record, a dry run unless \-\-dry\-run false.
+.PP
+A record that differs (an SPF record with another value) is not written beside it: replace it through dnsm by hand. dnsm\*(Aqs own rules hold (its provider, four eyes for a production zone: \-\-changes\-approval). Exit 0; 1 a record dnsm did not write; 3 refused.
+.SH OPTIONS
+.TP
+\fB\-\-domain\fR \fI<DOMAIN>\fR
+The sender domain (aomation.net)
+.TP
+\fB\-\-zone\fR \fI<ZONE>\fR [default: ]
+The dnsm zone the records go into; empty = the domain
+.TP
+\fB\-\-changes\-approval\fR \fI<CHANGES_APPROVAL>\fR [default: ]
+The id of the approval another account granted for a production zone\*(Aqs change (dnsm\*(Aqs four eyes); empty = none
+.TP
+\fB\-\-dry\-run\fR [\fI<DRY_RUN>\fR] [default: true]
+true (the default) = say what would change, change nothing; false = make the change
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+true
+.IP \(bu 2
+false
+.RE
+.TP
+\fB\-\-output\fR \fI<OUTPUT>\fR [default: text]
+text for a person, json for a program, yaml
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+text
+.IP \(bu 2
+json
+.IP \(bu 2
+yaml
+.RE
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.SH EXTRA
+Examples:
+  aoex mail apply dns \-\-domain aomation.net
+  aoex mail apply dns \-\-domain aomation.net \-\-dry\-run false

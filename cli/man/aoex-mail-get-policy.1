@@ -1,0 +1,24 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH aoex-mail-get-policy 1  "aoex-mail-get-policy " 
+.SH NAME
+aoex\-mail\-get\-policy \- Show the stored policies, or one of them by name
+.SH SYNOPSIS
+\fBaoex\-mail\-get\-policy\fR [\fB\-\-name\fR] [\fB\-\-command\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+Show the stored policies, or one of them by name.
+.PP
+Show the stored policies — every one (name, command, version, the parameters it sets), or one with \-\-name (`name`, or `name@version` for a kept version). None stored is an error.
+.SH OPTIONS
+.TP
+\fB\-\-name\fR \fI<NAME>\fR
+One policy: `name`, or `name@version` for a kept version (none = every stored policy; without \-\-command every command\*(Aqs of that name — `\-\-name default` shows every command\*(Aqs default policy, each named like its command)
+.TP
+\fB\-\-command\fR \fI<COMMAND>\fR
+One command\*(Aqs policies (a policy is keyed by command and name): with \-\-name the one policy, alone every policy of the command
+.TP
+\fB\-\-json\fR
+Machine\-readable: one JSON object (`{family, policies: […]}`)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)

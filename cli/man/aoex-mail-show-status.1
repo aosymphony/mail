@@ -1,0 +1,34 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH aoex-mail-show-status 1  "aoex-mail-show-status " 
+.SH NAME
+aoex\-mail\-show\-status \- The relay: is the daemon running (its health answer), where it listens, the delivery mode, the queue\*(Aqs numbers, the last delivery
+.SH SYNOPSIS
+\fBaoex\-mail\-show\-status\fR [\fB\-\-output\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+The relay: is the daemon running (its health answer), where it listens, the delivery mode, the queue\*(Aqs numbers, the last delivery.
+.PP
+Read only. Exit 0 when the relay answers ready; 1 when it does not (the rest is still shown).
+.SH OPTIONS
+.TP
+\fB\-\-output\fR \fI<OUTPUT>\fR [default: text]
+text for a person, json for a program, yaml
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+text
+.IP \(bu 2
+json
+.IP \(bu 2
+yaml
+.RE
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.SH EXTRA
+Examples:
+  aoex mail show status
+  aoex mail show status \-\-output json

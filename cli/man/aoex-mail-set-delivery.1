@@ -1,0 +1,127 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH aoex-mail-set-delivery 1  "aoex-mail-set-delivery " 
+.SH NAME
+aoex\-mail\-set\-delivery \- How the relay delivers: direct (to the recipients\*(Aq exchangers) or provider (a smarthost) — the delivery file, as a whole
+.SH SYNOPSIS
+\fBaoex\-mail\-set\-delivery\fR <\fB\-\-mode\fR> [\fB\-\-provider\fR] [\fB\-\-host\fR] [\fB\-\-port\fR] [\fB\-\-starttls\fR] [\fB\-\-ssl\fR] [\fB\-\-smtp\-user\fR] [\fB\-\-password\-ref\fR] [\fB\-\-tls\fR] [\fB\-\-rate\-per\-domain\fR] [\fB\-\-dkim\-domain\fR] [\fB\-\-dkim\-selector\fR] [\fB\-\-dkim\-key\-ref\fR] [\fB\-\-dry\-run\fR] [\fB\-\-output\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+How the relay delivers: direct (to the recipients\*(Aq exchangers) or provider (a smarthost) — the delivery file, as a whole.
+.PP
+direct: the exchangers by the MX lookup, STARTTLS opportunistic (or required), a rate per recipient domain, DKIM\-signed when \-\-dkim\-domain and \-\-dkim\-selector name a signer (the key is generated under $AO_DATA/mail/dkim on first use, or \-\-dkim\-key\-ref names one). provider: \-\-provider mailersend fills host, port and STARTTLS; any other SMTP server by \-\-host/\-\-port; the login \-\-smtp\-user and its password \-\-password\-ref safe://… only (resolved at send time, never stored, printed or logged). The running relay reads the file at its next delivery. Audited. Exit 0; 3 refused (a password that is no safe:// reference, a provider without a host).
+.SH OPTIONS
+.TP
+\fB\-\-mode\fR \fI<MODE>\fR
+direct = to the recipients\*(Aq exchangers; provider = through a smarthost
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+direct
+.IP \(bu 2
+provider
+.RE
+.TP
+\fB\-\-provider\fR \fI<PROVIDER>\fR [default: ]
+The provider\*(Aqs profile: mailersend (its host, port 587, STARTTLS) or smtp (any SMTP server: \-\-host); empty = smtp. Provider mode only
+.TP
+\fB\-\-host\fR \fI<HOST>\fR [default: ]
+The smarthost\*(Aqs host name; empty = the profile\*(Aqs (mailersend). Provider mode only
+.TP
+\fB\-\-port\fR \fI<PORT>\fR [default: 0]
+The smarthost\*(Aqs port; 0 = the profile\*(Aqs, else 587 (465 with \-\-ssl true)
+.TP
+\fB\-\-starttls\fR \fI<STARTTLS>\fR [default: true]
+true = STARTTLS after connecting (the certificate verified)
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+true
+.IP \(bu 2
+false
+.RE
+.TP
+\fB\-\-ssl\fR \fI<SSL>\fR [default: false]
+true = TLS from the first byte (port 465); not with \-\-starttls true
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+true
+.IP \(bu 2
+false
+.RE
+.TP
+\fB\-\-smtp\-user\fR \fI<SMTP_USER>\fR [default: ]
+The smarthost\*(Aqs login; empty = it asks none
+.TP
+\fB\-\-password\-ref\fR \fI<PASSWORD_REF>\fR [default: ]
+The login\*(Aqs password BY REFERENCE: safe://<store>/<path>#<key> (resolved at send time, never shown); empty = none
+.TP
+\fB\-\-tls\fR \fI<TLS>\fR [default: opportunistic]
+Direct mode\*(Aqs TLS: opportunistic (STARTTLS when offered) or required (a verified certificate, else no delivery)
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+opportunistic
+.IP \(bu 2
+required
+.RE
+.TP
+\fB\-\-rate\-per\-domain\fR \fI<RATE_PER_DOMAIN>\fR [default: 30]
+Direct mode: messages per minute to one recipient domain; the rest wait
+.TP
+\fB\-\-dkim\-domain\fR \fI<DKIM_DOMAIN>\fR [default: ]
+The DKIM signing domain (d=); empty = no signature
+.TP
+\fB\-\-dkim\-selector\fR \fI<DKIM_SELECTOR>\fR [default: ]
+The DKIM selector (s=): the key\*(Aqs record is <selector>._domainkey.<domain>; empty = no signature
+.TP
+\fB\-\-dkim\-key\-ref\fR \fI<DKIM_KEY_REF>\fR [default: ]
+The DKIM private key by reference (PKCS#8 PEM); empty = the key the relay generates under $AO_DATA/mail/dkim
+.TP
+\fB\-\-dry\-run\fR [\fI<DRY_RUN>\fR] [default: false]
+true = say what would be set (and the key it would generate), change nothing; false (the default) = set it
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+true
+.IP \(bu 2
+false
+.RE
+.TP
+\fB\-\-output\fR \fI<OUTPUT>\fR [default: text]
+text for a person, json for a program, yaml
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+text
+.IP \(bu 2
+json
+.IP \(bu 2
+yaml
+.RE
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.SH EXTRA
+Examples:
+  aoex mail set delivery \-\-mode direct \-\-dkim\-domain aomation.net \-\-dkim\-selector ao1
+  aoex mail set delivery \-\-mode provider \-\-provider mailersend \-\-smtp\-user MS_abc@aomation.net \-\-password\-ref safe://bao/kv/ao/mail/mailersend#password
+  aoex mail set delivery \-\-mode provider \-\-provider smtp \-\-host smtp.example.org \-\-port 587 \-\-dry\-run

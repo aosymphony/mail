@@ -1,0 +1,27 @@
+# AO example workflow — the example IS this file.
+# Run it with: scripts/aoex.sh mail example set-policy-show-queue
+#
+# A PARAMETER POLICY: the operators' view of the queue (failed messages,
+# as JSON) stored once as a policy of `show queue`, read back.
+
+name: set-policy-show-queue
+kind: complex
+group: govern
+card: set policy
+description: |-
+  Store a policy of show queue (--state failed --output json) and read it back.
+runner: shell
+variables:
+  COMMAND: 'show queue'                              # --command: the mail command the policy is for
+  NAME: 'failed-json'                                # --name: the policy's name
+  DESCRIPTION: 'the failed messages, for a program'  # --description: what it is for
+tasks:
+- name: set
+  command: >-
+    aoex mail set policy --command "${COMMAND}" --name "${NAME}" --description "${DESCRIPTION}" --state failed --output json
+- name: get
+  command: >-
+    aoex mail get policy --command "${COMMAND}" --name "${NAME}"
+edges:
+- from: set
+  to: get
