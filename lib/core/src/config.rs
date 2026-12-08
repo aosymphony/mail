@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-/// The submission port of the local relay (`mail.listen`'s default port).
+/// The submission port of the local relay (`mail.submit.listen`'s default port).
 pub const DEFAULT_PORT: u16 = 2525;
 /// The default submission address: the loopback.
 pub const DEFAULT_LISTEN: &str = "127.0.0.1:2525";
@@ -34,11 +34,23 @@ pub const DEFAULT_MAX_SIZE: u64 = 10 * 1024 * 1024;
 /// mailbox (aomation.net has a null MX and receives nothing).
 pub const DEFAULT_BOUNCE_TO: &str = "aoops@aomation.de";
 /// The domain whose exchanger the outbound port-25 probe connects to.
-pub const DEFAULT_PROBE_DOMAIN: &str = "gmail.com";
-/// Where the DKIM key of `domain` and `selector` is kept in the estate's
-/// secret store by default.
-pub fn dkim_safe_ref(domain: &str, selector: &str) -> String {
-    format!("safe://bao/kv/ao/mail/dkim/{domain}/{selector}#private_key")
+pub const DEFAULT_PROBE_DOMAIN: &str = "aomation.de";
+/// The waits between delivery attempts (seconds); the last repeats.
+pub const DEFAULT_RETRY_BACKOFF: [u64; 7] = [60, 300, 900, 1800, 3600, 7200, 14_400];
+/// Direct mode's messages per minute to one recipient domain.
+pub const DEFAULT_RATE_PER_DOMAIN: u32 = 30;
+/// The DKIM selector when none is named.
+pub const DEFAULT_DKIM_SELECTOR: &str = "ao1";
+/// The size of a generated DKIM key.
+pub const DEFAULT_DKIM_KEY_BITS: u32 = 2048;
+/// The DMARC policy written for a domain that has none.
+pub const DEFAULT_DMARC_POLICY: &str = "quarantine";
+/// Where generated DKIM keys are kept in safe.
+pub const DEFAULT_DKIM_STORE: &str = "safe://bao/kv/ao/mail/dkim";
+/// Where the DKIM key of `domain` and `selector` is kept under `store`
+/// (the setting mail.dkim.store).
+pub fn dkim_safe_ref(store: &str, domain: &str, selector: &str) -> String {
+    format!("{}/{domain}/{selector}#private_key", store.trim_end_matches('/'))
 }
 /// Recipients of one message.
 pub const MAX_RECIPIENTS: usize = 100;
@@ -77,6 +89,10 @@ impl Paths {
     pub fn state_file(&self) -> PathBuf {
         self.data_dir().join("state.json")
     }
+    /// The last port-25 probe's result (it runs on demand only).
+    pub fn probe_file(&self) -> PathBuf {
+        self.data_dir().join("probe-25.json")
+    }
 }
 
 /// The settings, each from the process environment, else `mail.env`, else
@@ -91,12 +107,26 @@ pub struct Settings {
     pub max_size: u64,
     pub mx_port: u16,
     pub resolver: Vec<String>,
-    /// Where a failed message's notice goes; empty = none (`mail.bounce-to none`).
+    /// Where a failed message's notice goes; empty = none (`mail.bounce.to none`).
     pub bounce_to: String,
     /// The domain whose exchanger `show status` connects to on port 25 to
     /// learn whether this node may deliver directly (connect, greeting,
     /// QUIT — no mail).
     pub probe_domain: String,
+    /// The waits between attempts in seconds; the last repeats until the expiry.
+    pub retry_backoff: Vec<u64>,
+    /// Direct mode's TLS rule unless the delivery file names one.
+    pub direct_tls: TlsRule,
+    /// Direct mode's messages per minute to one recipient domain unless the delivery file names one.
+    pub direct_rate_per_domain: u32,
+    /// The DKIM selector when `set delivery --dkim-domain` names none.
+    pub dkim_selector: String,
+    /// The size of a generated DKIM key: 2048, 3072 or 4096 bits.
+    pub dkim_key_bits: u32,
+    /// Where generated DKIM keys are kept in safe (the domain/selector path and `#private_key` follow).
+    pub dkim_store: String,
+    /// The DMARC policy `apply dns` writes when a domain has none: none, quarantine or reject.
+    pub dmarc_policy: String,
     pub helo: String,
     pub timeout_secs: u64,
     /// More certificate authorities a verified TLS connection trusts (a
@@ -113,18 +143,18 @@ impl Settings {
             v if v.is_empty() => paths.config_dir().join("mail.yaml"),
             v => PathBuf::from(v),
         };
-        let listen: Vec<String> = match get("AO_MAIL_LISTEN") {
+        let listen: Vec<String> = match get("AO_MAIL_SUBMIT_LISTEN") {
             v if v.is_empty() => vec![DEFAULT_LISTEN.to_string()],
             v => v.split([',', ' ']).map(str::trim).filter(|s| !s.is_empty()).map(String::from).collect(),
         };
         for l in &listen {
-            l.parse::<std::net::SocketAddr>().map_err(|_| format!("mail.listen {l}: an address is <ip>:<port> (127.0.0.1:2525, 192.168.201.11:2525)"))?;
+            l.parse::<std::net::SocketAddr>().map_err(|_| format!("mail.submit.listen {l}: an address is <ip>:<port> (127.0.0.1:2525, 192.168.201.11:2525)"))?;
         }
-        let allow_text = match get("AO_MAIL_ALLOW") {
+        let allow_text = match get("AO_MAIL_SUBMIT_ALLOW") {
             v if v.is_empty() => DEFAULT_ALLOW.to_string(),
             v => v,
         };
-        let allow = allow_text.split([',', ' ']).map(str::trim).filter(|s| !s.is_empty()).map(Net::parse).collect::<Result<Vec<_>, _>>().map_err(|e| format!("mail.allow: {e}"))?;
+        let allow = allow_text.split([',', ' ']).map(str::trim).filter(|s| !s.is_empty()).map(Net::parse).collect::<Result<Vec<_>, _>>().map_err(|e| format!("mail.submit.allow: {e}"))?;
         let health_listen = match get("AO_MAIL_HEALTH_LISTEN") {
             v if v.is_empty() => Some(DEFAULT_HEALTH_LISTEN.to_string()),
             v if v.eq_ignore_ascii_case("off") => None,
@@ -136,12 +166,12 @@ impl Settings {
                 v => v.trim_end_matches('s').parse::<u64>().map_err(|_| format!("{what} {v}: a whole number")),
             }
         };
-        let expiry_secs = num("AO_MAIL_EXPIRY", DEFAULT_EXPIRY_SECS, "mail.expiry")?;
-        let max_size = num("AO_MAIL_MAX_SIZE", DEFAULT_MAX_SIZE, "mail.max-size")?;
-        let mx_port = num("AO_MAIL_MX_PORT", 25, "mail.mx-port")? as u16;
-        let timeout_secs = num("AO_MAIL_TIMEOUT", 60, "mail.timeout")?.clamp(1, 600);
-        let resolver: Vec<String> = get("AO_MAIL_RESOLVER").split([',', ' ']).map(str::trim).filter(|s| !s.is_empty()).map(String::from).collect();
-        let helo = match get("AO_MAIL_HELO") {
+        let expiry_secs = num("AO_MAIL_QUEUE_EXPIRY", DEFAULT_EXPIRY_SECS, "mail.queue.expiry")?;
+        let max_size = num("AO_MAIL_QUEUE_MAX_SIZE", DEFAULT_MAX_SIZE, "mail.queue.max-size")?;
+        let mx_port = num("AO_MAIL_DIRECT_MX_PORT", 25, "mail.direct.mx-port")? as u16;
+        let timeout_secs = num("AO_MAIL_SMTP_TIMEOUT", 60, "mail.smtp.timeout")?.clamp(1, 600);
+        let resolver: Vec<String> = get("AO_MAIL_DNS_RESOLVER").split([',', ' ']).map(str::trim).filter(|s| !s.is_empty()).map(String::from).collect();
+        let helo = match get("AO_MAIL_SMTP_HELO") {
             v if v.is_empty() => host_name(),
             v => v,
         };
@@ -151,11 +181,72 @@ impl Settings {
             v if v.eq_ignore_ascii_case("none") || v.eq_ignore_ascii_case("off") => String::new(),
             v => v,
         };
-        let probe_domain = match get("AO_MAIL_PROBE_DOMAIN") {
+        let probe_domain = match get("AO_MAIL_DIRECT_PROBE_DOMAIN") {
             v if v.is_empty() => DEFAULT_PROBE_DOMAIN.to_string(),
             v => v.to_ascii_lowercase(),
         };
-        Ok(Settings { config_file, listen, allow, health_listen, expiry_secs, max_size, mx_port, resolver, bounce_to, probe_domain, helo, timeout_secs, ca_file })
+        let retry_backoff = match get("AO_MAIL_RETRY_BACKOFF") {
+            v if v.is_empty() => DEFAULT_RETRY_BACKOFF.to_vec(),
+            v => v
+                .split([',', ' '])
+                .map(str::trim)
+                .filter(|x| !x.is_empty())
+                .map(|x| x.trim_end_matches('s').parse::<u64>().ok().filter(|n| *n > 0).ok_or_else(|| format!("mail.retry.backoff {v}: seconds, comma-separated, each above 0 (60,300,900)")))
+                .collect::<Result<Vec<_>, _>>()?,
+        };
+        if retry_backoff.is_empty() {
+            return Err("mail.retry.backoff: at least one wait".into());
+        }
+        let direct_tls = match get("AO_MAIL_DIRECT_TLS") {
+            v if v.is_empty() => TlsRule::Opportunistic,
+            v => TlsRule::parse(&v).map_err(|e| format!("mail.direct.tls {e}"))?,
+        };
+        let direct_rate_per_domain = num("AO_MAIL_DIRECT_RATE_PER_DOMAIN", DEFAULT_RATE_PER_DOMAIN as u64, "mail.direct.rate-per-domain")? as u32;
+        if direct_rate_per_domain == 0 {
+            return Err("mail.direct.rate-per-domain: at least 1".into());
+        }
+        let dkim_selector = match get("AO_MAIL_DKIM_SELECTOR") {
+            v if v.is_empty() => DEFAULT_DKIM_SELECTOR.to_string(),
+            v => v,
+        };
+        let dkim_key_bits = num("AO_MAIL_DKIM_KEY_BITS", DEFAULT_DKIM_KEY_BITS as u64, "mail.dkim.key-bits")? as u32;
+        if ![2048, 3072, 4096].contains(&dkim_key_bits) {
+            return Err(format!("mail.dkim.key-bits {dkim_key_bits}: 2048, 3072 or 4096"));
+        }
+        let dkim_store = match get("AO_MAIL_DKIM_STORE") {
+            v if v.is_empty() => DEFAULT_DKIM_STORE.to_string(),
+            v => v.trim_end_matches('/').to_string(),
+        };
+        if !dkim_store.starts_with("safe://") {
+            return Err(format!("mail.dkim.store {dkim_store}: a safe:// path (safe://bao/kv/ao/mail/dkim)"));
+        }
+        let dmarc_policy = match get("AO_MAIL_DNS_DMARC_POLICY") {
+            v if v.is_empty() => DEFAULT_DMARC_POLICY.to_string(),
+            v if ["none", "quarantine", "reject"].contains(&v.as_str()) => v,
+            v => return Err(format!("mail.dns.dmarc-policy {v}: none, quarantine or reject")),
+        };
+        Ok(Settings {
+            dmarc_policy,
+            config_file,
+            listen,
+            allow,
+            health_listen,
+            expiry_secs,
+            max_size,
+            mx_port,
+            resolver,
+            bounce_to,
+            probe_domain,
+            retry_backoff,
+            direct_tls,
+            direct_rate_per_domain,
+            dkim_selector,
+            dkim_key_bits,
+            dkim_store,
+            helo,
+            timeout_secs,
+            ca_file,
+        })
     }
 
     /// The certificates of `ca_file` (PEM), none when it is not set.
@@ -277,6 +368,13 @@ pub enum TlsRule {
 }
 
 impl TlsRule {
+    pub fn parse(w: &str) -> Result<TlsRule, String> {
+        match w.trim() {
+            "opportunistic" => Ok(TlsRule::Opportunistic),
+            "required" => Ok(TlsRule::Required),
+            o => Err(format!("{o}: opportunistic or required")),
+        }
+    }
     pub fn word(self) -> &'static str {
         match self {
             TlsRule::Opportunistic => "opportunistic",
@@ -317,24 +415,27 @@ fn yes() -> bool {
 }
 
 /// Direct delivery's rules.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 pub struct Direct {
-    #[serde(default)]
-    pub tls: TlsRule,
-    /// Messages per minute to one recipient domain; the rest wait.
-    #[serde(default = "default_rate")]
-    pub rate_per_domain: u32,
+    /// The TLS rule; none = the setting mail.direct.tls.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls: Option<TlsRule>,
+    /// Messages per minute to one recipient domain (the rest wait); none =
+    /// the setting mail.direct.rate-per-domain.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rate_per_domain: Option<u32>,
 }
 
-impl Default for Direct {
-    fn default() -> Self {
-        Direct { tls: TlsRule::Opportunistic, rate_per_domain: default_rate() }
+impl Direct {
+    /// The TLS rule in force: the delivery file's, else the setting's.
+    pub fn tls(&self, s: &Settings) -> TlsRule {
+        self.tls.unwrap_or(s.direct_tls)
     }
-}
-
-fn default_rate() -> u32 {
-    30
+    /// The rate in force: the delivery file's, else the setting's.
+    pub fn rate(&self, s: &Settings) -> u32 {
+        self.rate_per_domain.unwrap_or(s.direct_rate_per_domain)
+    }
 }
 
 /// The DKIM signer of direct delivery.
@@ -404,7 +505,7 @@ impl Delivery {
                 return Err("the provider: a password without a login (smtp_user)".into());
             }
         }
-        if self.direct.rate_per_domain == 0 {
+        if self.direct.rate_per_domain == Some(0) {
             return Err("direct.rate_per_domain is at least 1".into());
         }
         if self.dkim.domain.is_empty() != self.dkim.selector.is_empty() {
@@ -465,11 +566,11 @@ mod tests {
         assert!(!s.allows("203.0.113.5".parse().unwrap()));
         assert_eq!(s.mx_port, 25);
         std::fs::create_dir_all(p.config_dir()).unwrap();
-        std::fs::write(p.env_file(), "AO_MAIL_LISTEN=0.0.0.0:2600\nAO_MAIL_ALLOW=10.1.0.0/16\n").unwrap();
+        std::fs::write(p.env_file(), "AO_MAIL_SUBMIT_LISTEN=0.0.0.0:2600\nAO_MAIL_SUBMIT_ALLOW=10.1.0.0/16\n").unwrap();
         let s = Settings::load(&p, &|_| None).unwrap();
         assert_eq!(s.submit_addr(), "127.0.0.1:2600");
         assert!(!s.allows("127.0.0.1".parse().unwrap()));
-        assert!(Settings::load(&p, &|k| (k == "AO_MAIL_LISTEN").then(|| "nonsense".into())).is_err());
+        assert!(Settings::load(&p, &|k| (k == "AO_MAIL_SUBMIT_LISTEN").then(|| "nonsense".into())).is_err());
     }
 
     #[test]
@@ -499,6 +600,30 @@ mod tests {
         assert_eq!(Settings::load(&p, &|k| (k == "AO_MAIL_BOUNCE_TO").then(|| "none".into())).unwrap().bounce_to, "");
         assert_eq!(Settings::load(&p, &|k| (k == "AO_MAIL_BOUNCE_TO").then(|| "ops@example.org".into())).unwrap().bounce_to, "ops@example.org");
         assert_eq!(Settings::load(&p, &|_| None).unwrap().probe_domain, DEFAULT_PROBE_DOMAIN);
-        assert_eq!(dkim_safe_ref("example.org", "ao1"), "safe://bao/kv/ao/mail/dkim/example.org/ao1#private_key");
+        assert_eq!(dkim_safe_ref(DEFAULT_DKIM_STORE, "example.org", "ao1"), "safe://bao/kv/ao/mail/dkim/example.org/ao1#private_key");
+        let s = Settings::load(&p, &|_| None).unwrap();
+        assert_eq!(
+            (s.retry_backoff.clone(), s.direct_tls, s.direct_rate_per_domain, s.dkim_selector.as_str(), s.dkim_key_bits),
+            (DEFAULT_RETRY_BACKOFF.to_vec(), TlsRule::Opportunistic, 30, "ao1", 2048)
+        );
+        let set = |k: &'static str, v: &'static str| Settings::load(&p, &move |x| (x == k).then(|| v.to_string()));
+        assert_eq!(set("AO_MAIL_RETRY_BACKOFF", "30, 120").unwrap().retry_backoff, vec![30, 120]);
+        assert!(set("AO_MAIL_RETRY_BACKOFF", "30,soon").is_err());
+        assert_eq!(set("AO_MAIL_DIRECT_TLS", "required").unwrap().direct_tls, TlsRule::Required);
+        assert!(set("AO_MAIL_DIRECT_TLS", "maybe").is_err());
+        assert_eq!(set("AO_MAIL_DIRECT_RATE_PER_DOMAIN", "5").unwrap().direct_rate_per_domain, 5);
+        assert!(set("AO_MAIL_DIRECT_RATE_PER_DOMAIN", "0").is_err());
+        assert_eq!(set("AO_MAIL_DKIM_SELECTOR", "ao2").unwrap().dkim_selector, "ao2");
+        assert_eq!(set("AO_MAIL_DKIM_KEY_BITS", "4096").unwrap().dkim_key_bits, 4096);
+        assert!(set("AO_MAIL_DKIM_KEY_BITS", "1024").is_err());
+        assert!(set("AO_MAIL_DKIM_STORE", "/tmp/keys").is_err());
+        assert_eq!(s.dmarc_policy, "quarantine");
+        assert_eq!(set("AO_MAIL_DNS_DMARC_POLICY", "reject").unwrap().dmarc_policy, "reject");
+        assert!(set("AO_MAIL_DNS_DMARC_POLICY", "strict").is_err());
+        assert_eq!(dkim_safe_ref(&set("AO_MAIL_DKIM_STORE", "safe://bao/kv/x/").unwrap().dkim_store, "d", "s"), "safe://bao/kv/x/d/s#private_key");
+        // the delivery file's own rules win; none = the settings'
+        let d = Direct { tls: Some(TlsRule::Required), rate_per_domain: Some(2) };
+        assert_eq!((d.tls(&s), d.rate(&s)), (TlsRule::Required, 2));
+        assert_eq!((Direct::default().tls(&s), Direct::default().rate(&s)), (TlsRule::Opportunistic, 30));
     }
 }

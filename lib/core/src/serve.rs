@@ -30,7 +30,7 @@ pub fn run(paths: Paths, settings: Settings) -> Result<(), String> {
     }
     let mut listeners = Vec::new();
     for a in &settings.listen {
-        listeners.push(TcpListener::bind(a).map_err(|e| format!("mail.listen {a}: {e}"))?);
+        listeners.push(TcpListener::bind(a).map_err(|e| format!("mail.submit.listen {a}: {e}"))?);
     }
     let (tx, rx) = std::sync::mpsc::channel();
     let ctx = Arc::new(Ctx { settings: settings.clone(), store: Store::new(&paths), audit: paths.audit_file(), wake: Mutex::new(tx), sessions: AtomicUsize::new(0) });

@@ -1,14 +1,14 @@
 //! THE SUBMISSION LISTENER: plain SMTP on the loopback (and the node
-//! address when `mail.listen` names it) for the node's own senders and the
+//! address when `mail.submit.listen` names it) for the node's own senders and the
 //! AO node network — Keycloak, the notifier, the families. It is no open
-//! relay: a client outside `mail.allow` is answered 554 at connect and
+//! relay: a client outside `mail.submit.allow` is answered 554 at connect and
 //! nothing else; there is no AUTH (who may submit is where they connect
 //! from), no STARTTLS (the loopback and the node network).
 //!
 //! What it takes it queues before it answers 250 (the queue's files are
 //! synced and renamed first), then wakes the delivery worker. A message
 //! gets a `Received:` line, and a `Date:` and `Message-ID:` when it has
-//! none. Limits: `mail.max-size` per message (552), 100 recipients (452),
+//! none. Limits: `mail.queue.max-size` per message (552), 100 recipients (452),
 //! 1000 octets a command line, 5 minutes of silence.
 
 use std::io::{BufRead, BufReader, Read, Write};
@@ -79,7 +79,7 @@ pub fn session(stream: TcpStream, peer: SocketAddr, ctx: &Ctx) {
     };
     let helo = ctx.settings.helo.clone();
     if !ctx.settings.allows(ip) {
-        crate::audit::log(&serde_json::json!({"event": "refused", "client": ip.to_string(), "why": "not in mail.allow"}));
+        crate::audit::log(&serde_json::json!({"event": "refused", "client": ip.to_string(), "why": "not in mail.submit.allow"}));
         let _ = crate::audit::append(&ctx.audit, &serde_json::json!({"at": crate::audit::now(), "action": "refused-client", "client": ip.to_string()}));
         let _ = reply(&mut w, &format!("554 5.7.1 {helo} AO's relay takes mail from the node and the AO node network only"));
         return;
@@ -252,9 +252,9 @@ mod tests {
         let paths = crate::config::Paths { home: d.path().join("h"), data: d.path().join("d") };
         let a = allow.to_string();
         let settings = Settings::load(&paths, &move |k| match k {
-            "AO_MAIL_ALLOW" => Some(a.clone()),
-            "AO_MAIL_MAX_SIZE" => Some("2000".into()),
-            "AO_MAIL_HELO" => Some("relay.test".into()),
+            "AO_MAIL_SUBMIT_ALLOW" => Some(a.clone()),
+            "AO_MAIL_QUEUE_MAX_SIZE" => Some("2000".into()),
+            "AO_MAIL_SMTP_HELO" => Some("relay.test".into()),
             _ => None,
         })
         .unwrap();

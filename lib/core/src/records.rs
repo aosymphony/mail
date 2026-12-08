@@ -6,7 +6,8 @@
 //! - SPF `<domain>` TXT — direct: `v=spf1 a:<the relay's HELO name> -all`;
 //!   provider: the provider's mechanism (MailerSend
 //!   `include:_spf.mailersend.net`);
-//! - DMARC `_dmarc.<domain>` TXT `v=DMARC1; p=quarantine; adkim=r; aspf=r`
+//! - DMARC `_dmarc.<domain>` TXT `v=DMARC1; p=<mail.dns.dmarc-policy>; adkim=r; aspf=r`
+//!   (quarantine by default)
 //!   — only when the domain has none (an existing policy is kept);
 //! - what dnsm cannot write: the provider's own DKIM records (its
 //!   dashboard), the reverse name (PTR) of the node's public address.
@@ -60,7 +61,7 @@ pub fn needed(domain: &str, d: &Delivery, s: &Settings, dkim_record: Option<Stri
         Mode::Direct => {
             let helo = &s.helo;
             let spf = if helo.contains('.') { format!("v=spf1 a:{helo} -all") } else { "v=spf1 a -all".to_string() };
-            out.push(mk("spf", domain.to_string(), spf, true, "the hosts that send for the domain: the relay's node by its HELO name (mail.helo)"));
+            out.push(mk("spf", domain.to_string(), spf, true, "the hosts that send for the domain: the relay's node by its HELO name (mail.smtp.helo)"));
         }
         Mode::Provider => {
             let p = d.provider.clone().unwrap_or_default();
@@ -80,7 +81,13 @@ pub fn needed(domain: &str, d: &Delivery, s: &Settings, dkim_record: Option<Stri
             });
         }
     }
-    out.push(mk("dmarc", format!("_dmarc.{domain}"), "v=DMARC1; p=quarantine; adkim=r; aspf=r".into(), true, "what receivers do with mail that fails SPF and DKIM; an existing policy is kept"));
+    out.push(mk(
+        "dmarc",
+        format!("_dmarc.{domain}"),
+        format!("v=DMARC1; p={}; adkim=r; aspf=r", s.dmarc_policy),
+        true,
+        "what receivers do with mail that fails SPF and DKIM; an existing policy is kept",
+    ));
     if d.mode == Mode::Direct {
         out.push(Needed {
             kind: "ptr".into(),
@@ -130,7 +137,7 @@ mod tests {
     fn settings() -> Settings {
         let d = tempfile::tempdir().unwrap();
         let p = crate::config::Paths { home: d.path().into(), data: d.path().into() };
-        Settings::load(&p, &|k| (k == "AO_MAIL_HELO").then(|| "ao01.example.org".into())).unwrap()
+        Settings::load(&p, &|k| (k == "AO_MAIL_SMTP_HELO").then(|| "ao01.example.org".into())).unwrap()
     }
 
     #[test]
@@ -164,5 +171,14 @@ mod tests {
         assert_eq!(n[0].value, "v=spf1 include:_spf.mailersend.net -all");
         assert!(n.iter().any(|x| x.kind == "provider-dkim" && !x.writable));
         assert!(!n.iter().any(|x| x.kind == "ptr"));
+    }
+
+    #[test]
+    fn the_dmarc_policy_is_a_setting() {
+        let d = tempfile::tempdir().unwrap();
+        let p = crate::config::Paths { home: d.path().into(), data: d.path().into() };
+        let s = Settings::load(&p, &|k| (k == "AO_MAIL_DNS_DMARC_POLICY").then(|| "reject".into())).unwrap();
+        let n = needed("example.org", &Delivery::default(), &s, None);
+        assert!(n.iter().any(|x| x.kind == "dmarc" && x.value.starts_with("v=DMARC1; p=reject;")), "{n:?}");
     }
 }

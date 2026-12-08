@@ -10,11 +10,11 @@
 # when neither a service nor a plain --add-port says it) · evidence (file:line).
 family: mail
 ports:
-  - name: the local mail relay's submission (ao-mail.service, aoex mail serve) — plain SMTP, no login; clients from mail.allow only
+  - name: the local mail relay's submission (ao-mail.service, aoex mail serve) — plain SMTP, no login; clients from mail.submit.allow only
     port: 2525
     proto: tcp
-    binds: "127.0.0.1 (the setting `mail.listen`; add the node's address on the AO node network for other nodes' senders)"
-    who: the node's senders (Keycloak on the host network, the notifier, the families); other AO nodes when mail.listen names the node address
+    binds: "127.0.0.1 (the setting `mail.submit.listen`; add the node's address on the AO node network for other nodes' senders)"
+    who: the node's senders (Keycloak on the host network, the notifier, the families); other AO nodes when mail.submit.listen names the node address
     enabled_by: "ao-mail.service (aoex mail serve)"
     opened_by: "loopback: nothing to open; the node address: a rich rule for the zone aonodes only (192.168.201.0/24) — never public"
     evidence: lib/core/src/config.rs:23 (DEFAULT_LISTEN) · specs/deploy/systemd/ao-mail.service:25

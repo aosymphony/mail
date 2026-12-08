@@ -125,7 +125,7 @@ mod tests {
     fn settings(d: &std::path::Path, submit: &str) -> Settings {
         let paths = crate::config::Paths { home: d.join("h"), data: d.join("d") };
         let s = submit.to_string();
-        Settings::load(&paths, &move |k| (k == "AO_MAIL_LISTEN").then(|| s.clone())).unwrap()
+        Settings::load(&paths, &move |k| (k == "AO_MAIL_SUBMIT_LISTEN").then(|| s.clone())).unwrap()
     }
 
     #[test]

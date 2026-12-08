@@ -1,6 +1,6 @@
 # Native systemd unit — AO'S LOCAL MAIL RELAY on this node (family mail):
-# `aoex mail serve` takes mail on the submission address (mail.listen,
-# 127.0.0.1:2525; clients from mail.allow only), keeps it in the queue
+# `aoex mail serve` takes mail on the submission address (mail.submit.listen,
+# 127.0.0.1:2525; clients from mail.submit.allow only), keeps it in the queue
 # $AO_DATA/mail/queue and delivers it by the delivery file
 # ($AO_HOME/config/mail/mail.yaml: direct to the recipients' exchangers, or
 # through a provider's smarthost). The health contract on mail.health.listen

@@ -88,7 +88,7 @@ fn delivery_json(env: &Env, d: &Delivery) -> Value {
         "file": env.settings.config_file.display().to_string(),
         "written": Delivery::exists(&env.settings.config_file),
         "mode": d.mode.word(),
-        "direct": {"tls": d.direct.tls.word(), "rate_per_domain": d.direct.rate_per_domain, "mx_port": env.settings.mx_port},
+        "direct": {"tls": d.direct.tls(&env.settings).word(), "tls_from": if d.direct.tls.is_some() { "delivery file" } else { "setting mail.direct.tls" }, "rate_per_domain": d.direct.rate(&env.settings), "rate_from": if d.direct.rate_per_domain.is_some() { "delivery file" } else { "setting mail.direct.rate-per-domain" }, "mx_port": env.settings.mx_port},
         "dkim": {"domain": d.dkim.domain, "selector": d.dkim.selector, "key": dkim_key_where(env, d)},
         "submit": env.settings.submit_addr(),
         "helo": env.settings.helo,
@@ -131,7 +131,7 @@ fn delivery_text(env: &Env, d: &Delivery) -> String {
                 if p.smtp_user.is_empty() { "none".to_string() } else { format!("{} — password {}", p.smtp_user, if p.password_ref.is_empty() { "none" } else { &p.password_ref }) }
             ));
         }
-        _ => t.push(format!("direct     MX lookup, port {}, TLS {}, {} a minute per recipient domain", env.settings.mx_port, d.direct.tls.word(), d.direct.rate_per_domain)),
+        _ => t.push(format!("direct     MX lookup, port {}, TLS {}, {} a minute per recipient domain", env.settings.mx_port, d.direct.tls(&env.settings).word(), d.direct.rate(&env.settings))),
     }
     t.push(if d.dkim.domain.is_empty() { "dkim       none (no signature)".to_string() } else { format!("dkim       d={} s={} — key {}", d.dkim.domain, d.dkim.selector, dkim_key_where(env, d)) });
     t.push(format!("submit     {} (from {})", env.settings.submit_addr(), env.settings.allow.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(", ")));
@@ -177,20 +177,22 @@ pub fn set_delivery(env: &Env, a: SetDelivery, dry_run: bool, output: Output) ->
         fndn_prim::secret::SecretRef::parse(&a.dkim_key_ref).map_err(|e| refuse(&format!("--dkim-key-ref: {e}")))?;
     }
     let tls = match a.tls {
-        TlsArg::Opportunistic => TlsRule::Opportunistic,
-        TlsArg::Required => TlsRule::Required,
+        TlsArg::Setting => None,
+        TlsArg::Opportunistic => Some(TlsRule::Opportunistic),
+        TlsArg::Required => Some(TlsRule::Required),
     };
+    let selector = if a.dkim_selector.is_empty() && !a.dkim_domain.is_empty() { env.settings.dkim_selector.clone() } else { a.dkim_selector.clone() };
     let d = Delivery {
         mode,
         provider,
-        direct: Direct { tls, rate_per_domain: a.rate_per_domain },
-        dkim: Dkim { domain: a.dkim_domain.to_ascii_lowercase(), selector: a.dkim_selector.clone(), key_ref: a.dkim_key_ref.clone() },
+        direct: Direct { tls, rate_per_domain: (a.rate_per_domain > 0).then_some(a.rate_per_domain) },
+        dkim: Dkim { domain: a.dkim_domain.to_ascii_lowercase(), selector, key_ref: a.dkim_key_ref.clone() },
     };
     d.check().map_err(|e| refuse(&e))?;
     let mut d = d;
     let place_key = !d.dkim.domain.is_empty() && d.dkim.key_ref.is_empty();
     if dry_run {
-        let would = place_key.then(|| mail_core::config::dkim_safe_ref(&d.dkim.domain, &d.dkim.selector));
+        let would = place_key.then(|| mail_core::config::dkim_safe_ref(&env.settings.dkim_store, &d.dkim.domain, &d.dkim.selector));
         let v = json!({"dry_run": true, "would_set": delivery_json(env, &d), "would_store_key": would});
         let text = format!(
             "{}\n{}{}",
@@ -206,7 +208,7 @@ pub fn set_delivery(env: &Env, a: SetDelivery, dry_run: bool, output: Output) ->
     }
     let mut key_note = Value::Null;
     if place_key {
-        match keystore::place(&env.paths, &d.dkim.domain, &d.dkim.selector).map_err(|e| refuse(&e))? {
+        match keystore::place(&env.paths, &env.settings, &d.dkim.domain, &d.dkim.selector).map_err(|e| refuse(&e))? {
             Placed::InSafe(r) => {
                 d.dkim.key_ref = r.clone();
                 key_note = json!({"store": "safe", "ref": r, "generated": false});
@@ -225,7 +227,7 @@ pub fn set_delivery(env: &Env, a: SetDelivery, dry_run: bool, output: Output) ->
     d.save(&env.settings.config_file).map_err(|e| refuse(&e))?;
     env.audit(json!({"at": mail_core::audit::now(), "by": mail_core::audit::account(), "action": "delivery-set", "mode": d.mode.word(), "provider": d.provider.as_ref().map(|p| p.host.clone()), "dkim": d.dkim.domain, "key": key_note.get("store").cloned().unwrap_or(Value::Null), "key_generated": key_note.get("generated").cloned().unwrap_or(Value::Bool(false))}));
     if d.mode == Mode::Direct {
-        let missing: Vec<String> = mail_core::prereq::direct(&env.settings, &d).into_iter().filter(|c| !c.ok).map(|c| format!("{}: {}", c.name, c.said)).collect();
+        let missing: Vec<String> = mail_core::prereq::direct(&env.paths, &env.settings, &d, true).into_iter().filter(|c| !c.ok).map(|c| format!("{}: {}", c.name, c.said)).collect();
         if !missing.is_empty() {
             eprintln!("{}", msg(1015, &[("missing", &missing.join("; "))]));
         }
@@ -408,7 +410,7 @@ pub fn show_status(env: &Env, output: Output) -> Result<ExitCode, Fail> {
     let state: Value = std::fs::read(env.paths.state_file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null);
     let ready = listening.is_ok() && health.as_ref().is_none_or(|h| h["code"] == 200);
     let set = Delivery::exists(&env.settings.config_file);
-    let checks = d.as_ref().map(|d| mail_core::prereq::direct(&env.settings, d)).unwrap_or_default();
+    let checks = d.as_ref().map(|d| mail_core::prereq::direct(&env.paths, &env.settings, d, false)).unwrap_or_default();
     let direct_ready = !checks.is_empty() && checks.iter().all(|c| c.ok);
     let key = d.as_ref().map(|d| KeyStore::of(&env.paths, d)).unwrap_or(KeyStore::None);
     let key_v = match &key {
@@ -453,7 +455,7 @@ pub fn show_status(env: &Env, output: Output) -> Result<ExitCode, Fail> {
         format!(
             "bounces    {}",
             if env.settings.bounce_to.is_empty() {
-                "none (mail.bounce-to none)".to_string()
+                "none (mail.bounce.to none)".to_string()
             } else {
                 mail_core::addr::Addr::parse(&env.settings.bounce_to).map(|a| a.shown()).unwrap_or_else(|_| env.settings.bounce_to.clone())
             }
@@ -492,8 +494,12 @@ fn fndn_health_get(url: &str) -> Result<(u16, String), String> {
     mail_core::health::http_get(url, Duration::from_secs(3))
 }
 
-pub fn test_delivery(env: &Env, to: &str, from: &str, via: ViaArg, wait_for: u64, output: Output) -> Result<ExitCode, Fail> {
+pub fn test_delivery(env: &Env, to: &str, from: &str, via: ViaArg, wait_for: u64, probe_port_25: bool, output: Output) -> Result<ExitCode, Fail> {
     let to = Addr::parse(to).map_err(|e| fail(3, 1012, &[("to", to), ("reason", &e)]))?;
+    if probe_port_25 {
+        let c = mail_core::prereq::probe_port_25(&env.paths, &env.settings);
+        eprintln!("{}", msg(if c.ok { 1016 } else { 1017 }, &[("said", &c.said)]));
+    }
     let d = env.delivery()?;
     let from = if from.is_empty() {
         format!("noreply@{}", if d.dkim.domain.is_empty() { env.settings.helo.clone() } else { d.dkim.domain.clone() })

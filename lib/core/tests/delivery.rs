@@ -25,10 +25,10 @@ impl Estate {
         let dir = tempfile::tempdir().unwrap();
         let paths = Paths { home: dir.path().join("appl"), data: dir.path().join("data") };
         let mut env = HashMap::new();
-        env.insert("AO_MAIL_RESOLVER".into(), dns.to_string());
-        env.insert("AO_MAIL_MX_PORT".into(), mx_port.to_string());
-        env.insert("AO_MAIL_HELO".into(), "relay.example.org".into());
-        env.insert("AO_MAIL_TIMEOUT".into(), "5".into());
+        env.insert("AO_MAIL_DNS_RESOLVER".into(), dns.to_string());
+        env.insert("AO_MAIL_DIRECT_MX_PORT".into(), mx_port.to_string());
+        env.insert("AO_MAIL_SMTP_HELO".into(), "relay.example.org".into());
+        env.insert("AO_MAIL_SMTP_TIMEOUT".into(), "5".into());
         env.insert("AO_MAIL_BOUNCE_TO".into(), "none".into());
         let e = Estate { _dir: dir, paths, env };
         // direct delivery unless a test sets another (the default is the provider, unset: nothing leaves)
@@ -71,7 +71,7 @@ fn dns() -> std::net::SocketAddr {
 fn direct_delivery_signs_with_dkim_and_the_audit_holds_domains_only() {
     let mx = Sink::start(Rules::default());
     let e = Estate::new(dns(), mx.addr.port());
-    let key = mail_core::dkim::generate().unwrap();
+    let key = mail_core::dkim::generate(2048).unwrap();
     let kp = mail_core::deliver::key_path(&e.paths, "example.org", "ao1");
     mail_core::queue::write_atomic(&kp, mail_core::dkim::pem(&key).as_bytes(), 0o600).unwrap();
     e.delivery(&Delivery { dkim: Dkim { domain: "example.org".into(), selector: "ao1".into(), key_ref: String::new() }, mode: Mode::Direct, ..Default::default() });
@@ -153,7 +153,7 @@ fn a_message_past_the_expiry_fails() {
 fn the_rate_per_domain_holds_the_rest_back() {
     let mx = Sink::start(Rules::default());
     let e = Estate::new(dns(), mx.addr.port());
-    e.delivery(&Delivery { direct: Direct { tls: TlsRule::Opportunistic, rate_per_domain: 1 }, mode: Mode::Direct, ..Default::default() });
+    e.delivery(&Delivery { direct: Direct { tls: Some(TlsRule::Opportunistic), rate_per_domain: Some(1) }, mode: Mode::Direct, ..Default::default() });
     let w = e.deliverer();
     let mut a = e.queue(&["a@example.net"]);
     let mut b = e.queue(&["b@example.net"]);
@@ -162,11 +162,39 @@ fn the_rate_per_domain_holds_the_rest_back() {
     assert!(Store::new(&e.paths).load(&b.id).unwrap().unwrap().last_error.contains("rate for example.net"));
 }
 
+/// The settings decide where the delivery file names nothing: the retry
+/// waits (mail.retry.backoff), direct mode's rate (mail.direct.rate-per-domain)
+/// and TLS rule (mail.direct.tls).
+#[test]
+fn the_settings_decide_backoff_rate_and_tls() {
+    let once = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let o = once.clone();
+    let mx = Sink::start(Rules { rcpt: Some(Arc::new(move |_| o.swap(false, std::sync::atomic::Ordering::SeqCst).then(|| "451 4.7.1 try later".to_string()))), ..Default::default() });
+    let mut e = Estate::new(dns(), mx.addr.port());
+    e.env.insert("AO_MAIL_RETRY_BACKOFF".into(), "7,11".into());
+    e.env.insert("AO_MAIL_DIRECT_RATE_PER_DOMAIN".into(), "1".into());
+    let w = e.deliverer();
+    let mut q = e.queue(&["a@example.net"]);
+    let Outcome::Deferred(at) = w.attempt(&mut q) else { panic!("deferred") };
+    let now = mail_core::queue::now();
+    assert!(at >= now + 6 && at <= now + 8, "the first wait is mail.retry.backoff's: {at} vs {now}");
+    let mut b = e.queue(&["b@example.net"]);
+    assert!(matches!(w.attempt(&mut b), Outcome::Deferred(_)));
+    assert!(Store::new(&e.paths).load(&b.id).unwrap().unwrap().last_error.contains("rate for example.net (1 a minute)"));
+    // mail.direct.tls required: the sink offers no STARTTLS → deferred
+    let mx2 = Sink::start(Rules::default());
+    let mut e2 = Estate::new(dns(), mx2.addr.port());
+    e2.env.insert("AO_MAIL_DIRECT_TLS".into(), "required".into());
+    let mut c = e2.queue(&["c@example.net"]);
+    assert!(matches!(e2.deliverer().attempt(&mut c), Outcome::Deferred(_)));
+    assert!(mx2.messages().is_empty());
+}
+
 #[test]
 fn required_tls_refuses_an_exchanger_without_starttls() {
     let mx = Sink::start(Rules::default());
     let e = Estate::new(dns(), mx.addr.port());
-    e.delivery(&Delivery { direct: Direct { tls: TlsRule::Required, rate_per_domain: 30 }, mode: Mode::Direct, ..Default::default() });
+    e.delivery(&Delivery { direct: Direct { tls: Some(TlsRule::Required), rate_per_domain: None }, mode: Mode::Direct, ..Default::default() });
     let mut q = e.queue(&["ops@example.net"]);
     assert!(matches!(e.deliverer().attempt(&mut q), Outcome::Deferred(_)));
     assert!(mx.messages().is_empty());
@@ -285,7 +313,7 @@ fn the_daemon_takes_a_submission_and_delivers_it() {
     let mx = Sink::start(Rules::default());
     let mut e = Estate::new(dns(), mx.addr.port());
     let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-    e.env.insert("AO_MAIL_LISTEN".into(), format!("127.0.0.1:{port}"));
+    e.env.insert("AO_MAIL_SUBMIT_LISTEN".into(), format!("127.0.0.1:{port}"));
     e.env.insert("AO_MAIL_HEALTH_LISTEN".into(), "off".into());
     let (p, s) = (e.paths.clone(), e.settings());
     std::thread::spawn(move || mail_core::serve::run(p, s));

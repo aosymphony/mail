@@ -9,8 +9,9 @@
 //! refusal or the expiry: moved to `$AO_DATA/mail/failed/`). A delivered
 //! message leaves the queue; the audit has its line.
 //!
-//! The backoff between attempts: 1 min, 5 min, 15 min, 30 min, 1 h, 2 h,
-//! then every 4 h until the expiry.
+//! The backoff between attempts: the setting mail.retry.backoff (1 min,
+//! 5 min, 15 min, 30 min, 1 h, 2 h, then every 4 h by default) until the
+//! expiry.
 
 use std::io::Write;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
@@ -18,10 +19,13 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-/// The seconds before attempt `n + 1` after `n` failed attempts.
-pub fn backoff(attempts: u32) -> u64 {
-    const STEPS: [u64; 7] = [60, 300, 900, 1800, 3600, 7200, 14_400];
-    STEPS[(attempts.saturating_sub(1) as usize).min(STEPS.len() - 1)]
+/// The seconds before attempt `n + 1` after `n` failed attempts, from
+/// `steps` (the setting mail.retry.backoff; the last repeats).
+pub fn backoff(steps: &[u64], attempts: u32) -> u64 {
+    match steps.len() {
+        0 => crate::config::DEFAULT_RETRY_BACKOFF[0],
+        n => steps[(attempts.saturating_sub(1) as usize).min(n - 1)],
+    }
 }
 
 /// Seconds since the epoch.
@@ -310,7 +314,9 @@ mod tests {
 
     #[test]
     fn the_backoff_grows_and_stops_at_four_hours() {
-        assert_eq!((1..=9).map(backoff).collect::<Vec<_>>(), vec![60, 300, 900, 1800, 3600, 7200, 14_400, 14_400, 14_400]);
+        let d = crate::config::DEFAULT_RETRY_BACKOFF;
+        assert_eq!((1..=9).map(|n| backoff(&d, n)).collect::<Vec<_>>(), vec![60, 300, 900, 1800, 3600, 7200, 14_400, 14_400, 14_400]);
+        assert_eq!((1..=3).map(|n| backoff(&[10, 20], n)).collect::<Vec<_>>(), vec![10, 20, 20]);
     }
 
     #[test]

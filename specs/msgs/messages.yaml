@@ -53,6 +53,12 @@ messages:
   1015:
     severity: W
     text: "direct delivery's prerequisites are missing — {missing}; until they hold, mail may be refused or marked as spam (the provider is the way: --mode provider)"
+  1016:
+    severity: I
+    text: "outbound port 25 is open — {said}"
+  1017:
+    severity: W
+    text: "outbound port 25 is not usable — {said}; direct delivery cannot work from this node (the provider is the way)"
   1013:
     severity: E
     text: "the relay at {addr} did not take the test mail — {reason}"

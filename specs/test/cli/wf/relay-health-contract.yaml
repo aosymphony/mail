@@ -5,13 +5,13 @@
 # (live and ready 200 with the submission listener answering EHLO); a test
 # mail goes the way every sender's does (`--via relay`: submitted to the
 # listener, the relay delivers it, its outcome read from the audit); show
-# status says running and ready. Restarted with mail.allow naming another
+# status says running and ready. Restarted with mail.submit.allow naming another
 # network, the relay refuses the loopback at connect (554, nothing queued).
 # Stopped, show status says it does not answer (exit 1) and readiness has
 # no answer.
 name: relay-health-contract
 description: |-
-  Scenario: mail serve — /health/live, /health/ready, /health in application/health+json (pass; submission:ehlo, queue:writable, queue:oldest); test delivery --via relay delivered through the listener; show status running/ready; an unwritable queue fails /health/ready (503, queue:writable fail); mail.allow refusing the loopback (554, MAIL1013E, nothing queued); stopped → show status exit 1, no health answer.
+  Scenario: mail serve — /health/live, /health/ready, /health in application/health+json (pass; submission:ehlo, queue:writable, queue:oldest); test delivery --via relay delivered through the listener; show status running/ready; an unwritable queue fails /health/ready (503, queue:writable fail); mail.submit.allow refusing the loopback (554, MAIL1013E, nothing queued); stopped → show status exit 1, no health answer.
 runner: shell
 variables:
   WORK: ''   # the scratch for captures. Required.
@@ -69,7 +69,7 @@ tasks:
   depends_on: [an-unwritable-queue-fails]
   command: >-
     set -e; kill "$(cat "${WORK}/fake/relay-pid")"; sleep 0.3;
-    AO_MAIL_ALLOW=192.0.2.0/24 setsid aoex mail serve > "${WORK}/relay2.log" 2>&1 < /dev/null & echo $! > "${WORK}/fake/relay-pid";
+    AO_MAIL_SUBMIT_ALLOW=192.0.2.0/24 setsid aoex mail serve > "${WORK}/relay2.log" 2>&1 < /dev/null & echo $! > "${WORK}/fake/relay-pid";
     for _ in $(seq 100); do python3 -c 'import socket,sys; socket.create_connection(("127.0.0.1", int(open(sys.argv[1]).read())), 1)' "${WORK}/fake/submit-port" 2>/dev/null && break; sleep 0.1; done;
     rc=0; aoex mail test delivery --to ops@example.net --via relay 2> "${WORK}/e1" || rc=$?; test "$rc" -eq 3; grep -q '^MAIL1013E .* 554 5.7.1' "${WORK}/e1";
     test -z "$(ls "${AO_DATA}/mail/queue/")"; grep -q '"event":"refused"' "${WORK}/relay2.log"

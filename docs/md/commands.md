@@ -40,10 +40,10 @@ aoex mail set delivery --mode direct|provider [--provider mailersend|smtp] [--ho
 - `--mode` is a must: `direct` (the recipients' exchangers) or `provider` (a smarthost).
 - Provider mode: `--provider mailersend` fills host, port and STARTTLS; `--provider smtp` needs `--host`; `--port 0` = the profile's or 587 (465 with `--ssl true`).
 - `--password-ref` takes a `safe://` reference only; a value is refused (MAIL1002E) and never echoed.
-- Direct mode: `--tls` (opportunistic) and `--rate-per-domain` (30 a minute); provider flags are refused there.
-- `--dkim-domain` and `--dkim-selector` go together (both or neither): without `--dkim-key-ref` a 2048-bit RSA key is generated and stored in safe at `safe://bao/kv/ao/mail/dkim/<domain>/<selector>#private_key` (the one already there is kept).
+- Direct mode: `--tls` (default `setting` = the setting `mail.direct.tls`, opportunistic by default) and `--rate-per-domain` (default 0 = the setting `mail.direct.rate-per-domain`, 30 a minute by default); an explicit value is written into the delivery file; provider flags are refused there.
+- `--dkim-domain` names the signer; `--dkim-selector` defaults to the setting `mail.dkim.selector` (ao1); without `--dkim-key-ref` an RSA key (2048 bits by default, setting `mail.dkim.key-bits`) is generated and stored in safe at `<mail.dkim.store>/<domain>/<selector>#private_key` (`safe://bao/kv/ao/mail/dkim` by default; the one already there is kept).
 - Safe unavailable: the key goes to `$AO_DATA/mail/dkim/<domain>.<selector>.pem` (0600) with MAIL1014W; `set delivery` again moves it into safe and removes the file.
-- `--mode direct` checks direct delivery's prerequisites (as `show status`) and warns MAIL1015W naming the missing ones.
+- `--mode direct` probes outbound port 25 (an exchanger of `mail.direct.probe-domain`, aomation.de by default: connect, EHLO, QUIT — never a message), stores the result for `show status`, checks PTR and SPF, and warns MAIL1015W naming what is missing.
 - Writes `$AO_HOME/config/mail/mail.yaml` (0640); the running relay reads it at its next delivery.
 
 ## show delivery
@@ -72,7 +72,7 @@ aoex mail show dns --domain D [--output …]
 
 - `--domain` is a must: the sender domain.
 - One row per record: KIND, NAME, TYPE, STATE (present, missing, differs, by hand), VALUE, and the published value when it differs.
-- The values come from the delivery file: the DKIM key's public half, the SPF of the mode, DMARC `p=quarantine`.
+- The values come from the delivery file: the DKIM key's public half, the SPF of the mode, DMARC `p=quarantine` by default (setting `mail.dns.dmarc-policy`).
 
 ## show status
 
@@ -82,14 +82,14 @@ aoex mail show status [--output …]
 
 - The relay: whether the submission address answers, the health answer, the mode (and whether a delivery is set), the last delivery's outcome and time (state.json), the queue counts, where bounce notices go.
 - The DKIM key: in safe (and whether it resolves now) or in the fallback file (safe was unavailable when it was made).
-- Direct delivery's prerequisites, each ok or MISSING: `outbound-25` (an exchanger of `mail.probe-domain` greets this node on port 25: connect, EHLO, QUIT — never a message), `ptr` (the addresses of `mail.helo` reverse to it), `spf` (the sender domain's SPF names `a:<helo>` or the node's addresses).
+- Direct delivery's prerequisites, each ok or MISSING: `outbound-25` (the last stored port-25 probe with its time, or "not checked yet" — `show status` never probes; `set delivery --mode direct` and `test delivery --probe-port-25 true` do), `ptr` (the addresses of `mail.smtp.helo` reverse to it), `spf` (the sender domain's SPF names `a:<helo>` or the node's addresses).
 - JSON: `delivery_set`, `bounce_to`, `dkim_key{store, ref|path}`, `direct{ready, checks[{name, ok, said}]}` besides the relay's fields.
 - Exit 1 when the relay does not answer or is not ready.
 
 ## test delivery
 
 ```sh
-aoex mail test delivery --to ADDR [--from ADDR] [--via now|relay] [--wait-for SECONDS] [--output …]
+aoex mail test delivery --to ADDR [--from ADDR] [--via now|relay] [--wait-for SECONDS] [--probe-port-25 true|false] [--output …]
 ```
 
 - `--to` is a must; `--from` defaults to `noreply@` the DKIM domain, else `noreply@` the HELO name.
@@ -97,6 +97,7 @@ aoex mail test delivery --to ADDR [--from ADDR] [--via now|relay] [--wait-for SE
 - `--via relay`: the mail is submitted to the running relay's listener, like any sender's, and the relay's outcome waited for (`--wait-for`, 30 s).
 - Exit 0 delivered (MAIL1008I); 1 deferred, failed or no outcome in time (MAIL1007E with the redacted reason); 3 a bad address or the relay refusing (MAIL1012E, MAIL1013E).
 - A deferred test mail stays in the queue for the relay.
+- `--probe-port-25 true` first probes outbound port 25 (an exchanger of `mail.direct.probe-domain`: connect, EHLO, QUIT — never a message), says MAIL1016I or MAIL1017W and stores the result for `show status`; false (the default) = no probe.
 
 ## retry message
 
@@ -132,7 +133,7 @@ aoex mail apply dns --domain D [--zone Z] [--changes-approval ID] [--dry-run tru
 aoex mail serve
 ```
 
-- The relay daemon: the submission listener(s) of `mail.listen`, the health listener, the delivery worker; JSON log lines on stderr (the journal under systemd).
+- The relay daemon: the submission listener(s) of `mail.submit.listen`, the health listener, the delivery worker; JSON log lines on stderr (the journal under systemd).
 - Stops on SIGTERM; messages in the queue stay for the next start.
 
 ## set policy · get policy

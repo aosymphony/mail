@@ -17,11 +17,12 @@ variables:
   FROM: ''  # The sender; empty = noreply@ the DKIM domain, else noreply@ the relay's HELO name
   VIA: 'now'  # now = this command delivers it at once (the relay's delivery path, no daemon needed); relay = it is submitted to the running relay's listener like any sender's mail and the relay's outcome waited for — now | relay
   WAIT_FOR: '30'  # --via relay: seconds to wait for the relay's outcome
+  PROBE_PORT_25: 'false'  # true = first probe outbound port 25 (an exchanger of mail.direct.probe-domain: connect, EHLO, QUIT — never a message) and store the result for `show status`; false (the default) = no probe — true | false
   OUTPUT: 'text'  # text for a person, json for a program, yaml — text | json | yaml
   TIME_LIMIT: ''  # the step's time limit (90s, 30m, 2h); empty = none — wlen ends the step at it
   MEMORY_LIMIT: ''  # the step's memory limit (512MiB, 8GiB); empty = none
 tasks:
 - name: delivery
   command: >-
-    aoex mail test delivery --to "${TO}" --from "${FROM}" --via "${VIA}" --wait-for "${WAIT_FOR}" --output "${OUTPUT}"
+    aoex mail test delivery --to "${TO}" --from "${FROM}" --via "${VIA}" --wait-for "${WAIT_FOR}" --probe-port-25 "${PROBE_PORT_25}" --output "${OUTPUT}"
   constraints: {time: '${TIME_LIMIT}', memory: '${MEMORY_LIMIT}'}

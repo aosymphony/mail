@@ -174,13 +174,13 @@ commands:
       Run the relay: the submission listener, the delivery worker, the
       health answers (the unit ao-mail).
 
-      Listens where `mail.listen` says (127.0.0.1:2525), takes mail
-      from the clients `mail.allow` names only (the node, the AO node
-      network), queues it under $AO_DATA/mail/queue and delivers it by
-      the delivery file; the health contract on `mail.health.listen`
-      (127.0.0.1:7474). Runs until stopped. Exit 3 when it cannot
-      start (an address taken, the delivery file broken, the data
-      directory not writable).
+      Listens where `mail.submit.listen` says (127.0.0.1:2525), takes
+      mail from the clients `mail.submit.allow` names only (the node,
+      the AO node network), queues it under $AO_DATA/mail/queue and
+      delivers it by the delivery file; the health contract on
+      `mail.health.listen` (127.0.0.1:7474). Runs until stopped. Exit
+      3 when it cannot start (an address taken, the delivery file
+      broken, the data directory not writable).
   set:
     about: |-
       Set: delivery — how the relay delivers: direct or through a
@@ -203,15 +203,18 @@ commands:
           in safe
           (safe://bao/kv/ao/mail/dkim/<domain>/<selector>#private_key), in
           a 0600 file under $AO_DATA/mail/dkim only while safe is
-          unavailable (MAIL1014W), or --dkim-key-ref names one; missing
-          prerequisites of direct delivery (outbound 25, PTR, SPF) are
-          warned about (MAIL1015W). provider: --provider mailersend fills
-          host, port and STARTTLS; any other SMTP server by --host/--port;
-          the login --smtp-user and its password --password-ref safe://…
-          only (resolved at send time, never stored, printed or logged).
-          The running relay reads the file at its next delivery. Audited.
-          Exit 0; 3 refused (a password that is no safe:// reference, a
-          provider without a host).
+          unavailable (MAIL1014W), or --dkim-key-ref names one; --mode
+          direct probes outbound port 25 (connect, EHLO, QUIT to an
+          exchanger of mail.direct.probe-domain — never a message; the
+          result kept for show status) and warns about missing
+          prerequisites (outbound 25, PTR, SPF: MAIL1015W). provider:
+          --provider mailersend fills host, port and STARTTLS; any other
+          SMTP server by --host/--port; the login --smtp-user and its
+          password --password-ref safe://… only (resolved at send time,
+          never stored, printed or logged). The running relay reads the
+          file at its next delivery. Audited. Exit 0; 3 refused (a
+          password that is no safe:// reference, a provider without a
+          host).
         parameters:
           mode:
             help: |-
@@ -281,21 +284,25 @@ commands:
             default: ''
           tls:
             help: |-
-              Direct mode's TLS: opportunistic (STARTTLS when offered)
-              or required (a verified certificate, else no delivery)
+              Direct mode's TLS: opportunistic (STARTTLS when
+              offered), required (a verified certificate, else no
+              delivery), or setting (the default) = the setting
+              mail.direct.tls, opportunistic by default
             type: enum
             value: TLS
-            default: opportunistic
+            default: setting
             possible_values:
+            - setting
             - opportunistic
             - required
           rate-per-domain:
             help: |-
-              Direct mode: messages per minute to one recipient
-              domain; the rest wait
+              Direct mode: messages per minute to one recipient domain
+              (the rest wait); 0 (the default) = the setting
+              mail.direct.rate-per-domain, 30 by default
             type: uint
             value: RATE_PER_DOMAIN
-            default: '30'
+            default: '0'
           dkim-domain:
             help: |-
               The DKIM signing domain (d=); empty = no signature
@@ -305,7 +312,9 @@ commands:
           dkim-selector:
             help: |-
               The DKIM selector (s=): the key's record is
-              <selector>._domainkey.<domain>; empty = no signature
+              <selector>._domainkey.<domain>; empty = the setting
+              mail.dkim.selector (ao1 by default) when --dkim-domain
+              is given
             type: string
             value: DKIM_SELECTOR
             default: ''
@@ -483,6 +492,7 @@ commands:
             - from
             - via
             - wait-for
+            - probe-port-25
             - output
   show:
     about: |-
@@ -587,13 +597,14 @@ commands:
           delivery, where the DKIM key is, and which prerequisites of
           direct delivery are missing.
 
-          Read only. The direct prerequisites: outbound-25 (an exchanger
-          of mail.probe-domain greets this node on port 25 — connect,
-          EHLO, QUIT, never a message), ptr (mail.helo's addresses reverse
-          to it), spf (the sender domain's SPF names the node). The DKIM
-          key: in safe, or a fallback file (safe was unavailable). Exit 0
-          when the relay answers ready; 1 when it does not (the rest is
-          still shown).
+          Read only. The direct prerequisites: outbound-25 (the last
+          stored result of the port-25 probe with its time, or "not
+          checked yet" — the probe runs only at set delivery --mode
+          direct and at test delivery --probe-port-25 true, never here),
+          ptr (mail.smtp.helo's addresses reverse to it), spf (the sender
+          domain's SPF names the node). The DKIM key: in safe, or a
+          fallback file (safe was unavailable). Exit 0 when the relay
+          answers ready; 1 when it does not (the rest is still shown).
         parameters:
           output:
             help: |-
@@ -658,6 +669,18 @@ commands:
             type: uint
             value: WAIT_FOR
             default: '30'
+          probe-port-25:
+            help: |-
+              true = first probe outbound port 25 (an exchanger of
+              mail.direct.probe-domain: connect, EHLO, QUIT — never
+              a message) and store the result for `show status`; false
+              (the default) = no probe
+            type: enum
+            value: PROBE_PORT_25
+            default: 'false'
+            possible_values:
+            - 'true'
+            - 'false'
           output:
             help: |-
               text for a person, json for a program, yaml

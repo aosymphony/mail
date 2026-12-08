@@ -1,12 +1,13 @@
 //! WHERE THE DKIM KEY IS KEPT: in the estate's secret store (OpenBao,
-//! through safe) by default, at [`crate::config::dkim_safe_ref`]; a file
+//! through safe) by default, under the setting mail.dkim.store
+//! ([`crate::config::dkim_safe_ref`]); a file
 //! under `$AO_DATA/mail/dkim` (0600) only when safe is unavailable — and
 //! `aoex mail show status` says so.
 
 use std::io::Write;
 use std::process::{Command, Stdio};
 
-use crate::config::{dkim_safe_ref, Delivery, Paths};
+use crate::config::{dkim_safe_ref, Delivery, Paths, Settings};
 use crate::deliver::key_path;
 
 /// Where a delivery's DKIM key is.
@@ -86,15 +87,15 @@ pub enum Placed {
 
 /// Puts the DKIM key of `domain`/`selector` where it belongs: in safe at the
 /// default reference; the fallback file only when safe is unavailable.
-pub fn place(paths: &Paths, domain: &str, selector: &str) -> Result<Placed, String> {
-    let reference = dkim_safe_ref(domain, selector);
+pub fn place(paths: &Paths, settings: &Settings, domain: &str, selector: &str) -> Result<Placed, String> {
+    let reference = dkim_safe_ref(&settings.dkim_store, domain, selector);
     if resolves(&reference, "DKIM key placement").is_ok() {
         return Ok(Placed::InSafe(reference));
     }
     let file = key_path(paths, domain, selector);
     let (pem, generated) = match std::fs::read(&file) {
         Ok(b) => (b, false),
-        Err(_) => (crate::dkim::pem(&crate::dkim::generate()?).into_bytes(), true),
+        Err(_) => (crate::dkim::pem(&crate::dkim::generate(settings.dkim_key_bits)?).into_bytes(), true),
     };
     crate::dkim::load(&pem)?;
     match store(&reference, &pem, &format!("the DKIM key of {domain} (selector {selector}) for AO's mail relay")).and_then(|_| resolves(&reference, "DKIM key placement")) {

@@ -21,10 +21,10 @@ variables:
   SSL: 'false'  # true = TLS from the first byte (port 465); not with --starttls true — true | false
   SMTP_USER: ''  # The smarthost's login; empty = it asks none
   PASSWORD_REF: ''  # The login's password BY REFERENCE: safe://<store>/<path>#<key> (resolved at send time, never shown); empty = none
-  TLS: 'opportunistic'  # Direct mode's TLS: opportunistic (STARTTLS when offered) or required (a verified certificate, else no delivery)
-  RATE_PER_DOMAIN: '30'  # Direct mode: messages per minute to one recipient domain; the rest wait
+  TLS: 'setting'  # Direct mode's TLS: opportunistic (STARTTLS when offered), required (a verified certificate, else no delivery), or setting (the default) = the setting mail.direct.tls, opportunistic by default — setting | opportunistic | required
+  RATE_PER_DOMAIN: '0'  # Direct mode: messages per minute to one recipient domain (the rest wait); 0 (the default) = the setting mail.direct.rate-per-domain, 30 by default
   DKIM_DOMAIN: ''  # The DKIM signing domain (d=); empty = no signature
-  DKIM_SELECTOR: ''  # The DKIM selector (s=): the key's record is <selector>._domainkey.<domain>; empty = no signature
+  DKIM_SELECTOR: ''  # The DKIM selector (s=): the key's record is <selector>._domainkey.<domain>; empty = the setting mail.dkim.selector (ao1 by default) when --dkim-domain is given
   DKIM_KEY_REF: ''  # The DKIM private key by reference (PKCS#8 PEM); empty = the key the relay generates and keeps in safe (a file under $AO_DATA/mail/dkim while safe is unavailable)
   DRY_RUN: 'false'  # true = say what would be set (and where the DKIM key would be kept), change nothing; false (the default) = set it — true | false
   OUTPUT: 'text'  # text for a person, json for a program, yaml — text | json | yaml

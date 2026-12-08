@@ -8,7 +8,7 @@ aoex\-mail\-serve \- Run the relay: the submission listener, the delivery worker
 .SH DESCRIPTION
 Run the relay: the submission listener, the delivery worker, the health answers (the unit ao\-mail).
 .PP
-Listens where `mail.listen` says (127.0.0.1:2525), takes mail from the clients `mail.allow` names only (the node, the AO node network), queues it under $AO_DATA/mail/queue and delivers it by the delivery file; the health contract on `mail.health.listen` (127.0.0.1:7474). Runs until stopped. Exit 3 when it cannot start (an address taken, the delivery file broken, the data directory not writable).
+Listens where `mail.submit.listen` says (127.0.0.1:2525), takes mail from the clients `mail.submit.allow` names only (the node, the AO node network), queues it under $AO_DATA/mail/queue and delivers it by the delivery file; the health contract on `mail.health.listen` (127.0.0.1:7474). Runs until stopped. Exit 3 when it cannot start (an address taken, the delivery file broken, the data directory not writable).
 .SH OPTIONS
 .TP
 \fB\-h\fR, \fB\-\-help\fR
@@ -16,4 +16,4 @@ Print help (see a summary with \*(Aq\-h\*(Aq)
 .SH EXTRA
 Examples:
   aoex mail serve
-  AO_MAIL_LISTEN=127.0.0.1:2600 aoex mail serve
+  AO_MAIL_SUBMIT_LISTEN=127.0.0.1:2600 aoex mail serve

@@ -72,13 +72,13 @@ enum Top {
     },
     /// Run the relay: the submission listener, the delivery worker, the health answers (the unit ao-mail).
     ///
-    /// Listens where `mail.listen` says (127.0.0.1:2525), takes mail from
-    /// the clients `mail.allow` names only (the node, the AO node network),
+    /// Listens where `mail.submit.listen` says (127.0.0.1:2525), takes mail from
+    /// the clients `mail.submit.allow` names only (the node, the AO node network),
     /// queues it under $AO_DATA/mail/queue and delivers it by the delivery
     /// file; the health contract on `mail.health.listen` (127.0.0.1:7474).
     /// Runs until stopped. Exit 3 when it cannot start (an address taken,
     /// the delivery file broken, the data directory not writable).
-    #[command(after_long_help = "Examples:\n  aoex mail serve\n  AO_MAIL_LISTEN=127.0.0.1:2600 aoex mail serve")]
+    #[command(after_long_help = "Examples:\n  aoex mail serve\n  AO_MAIL_SUBMIT_LISTEN=127.0.0.1:2600 aoex mail serve")]
     Serve,
     /// Write the man pages (`aoex-mail.1`, `aoex-mail-<verb>.1`).
     #[command(hide = true)]
@@ -112,6 +112,8 @@ pub(crate) enum ModeArg {
 /// The TLS rule of direct delivery.
 #[derive(Clone, Copy, ValueEnum, PartialEq, Eq, Debug)]
 pub(crate) enum TlsArg {
+    /// The setting mail.direct.tls (opportunistic by default), read at each delivery.
+    Setting,
     Opportunistic,
     Required,
 }
@@ -140,8 +142,11 @@ enum SetCmd {
     /// signer — the key is generated and kept in safe
     /// (safe://bao/kv/ao/mail/dkim/<domain>/<selector>#private_key), in a
     /// 0600 file under $AO_DATA/mail/dkim only while safe is unavailable
-    /// (MAIL1014W), or --dkim-key-ref names one; missing prerequisites of
-    /// direct delivery (outbound 25, PTR, SPF) are warned about (MAIL1015W).
+    /// (MAIL1014W), or --dkim-key-ref names one; --mode direct probes
+    /// outbound port 25 (connect, EHLO, QUIT to an exchanger of
+    /// mail.direct.probe-domain — never a message; the result kept for show
+    /// status) and warns about missing prerequisites (outbound 25, PTR,
+    /// SPF: MAIL1015W).
     /// provider: --provider mailersend fills host, port and STARTTLS; any
     /// other SMTP server by --host/--port; the login --smtp-user and its
     /// password --password-ref safe://… only (resolved at send time, never
@@ -176,16 +181,16 @@ enum SetCmd {
         /// The login's password BY REFERENCE: safe://<store>/<path>#<key> (resolved at send time, never shown); empty = none.
         #[arg(long = "password-ref", value_name = "PASSWORD_REF", default_value = "")]
         password_ref: String,
-        /// Direct mode's TLS: opportunistic (STARTTLS when offered) or required (a verified certificate, else no delivery).
-        #[arg(long, value_enum, value_name = "TLS", default_value = "opportunistic")]
+        /// Direct mode's TLS: opportunistic (STARTTLS when offered), required (a verified certificate, else no delivery), or setting (the default) = the setting mail.direct.tls, opportunistic by default.
+        #[arg(long, value_enum, value_name = "TLS", default_value = "setting")]
         tls: TlsArg,
-        /// Direct mode: messages per minute to one recipient domain; the rest wait.
-        #[arg(long = "rate-per-domain", value_name = "RATE_PER_DOMAIN", default_value_t = 30)]
+        /// Direct mode: messages per minute to one recipient domain (the rest wait); 0 (the default) = the setting mail.direct.rate-per-domain, 30 by default.
+        #[arg(long = "rate-per-domain", value_name = "RATE_PER_DOMAIN", default_value_t = 0)]
         rate_per_domain: u32,
         /// The DKIM signing domain (d=); empty = no signature.
         #[arg(long = "dkim-domain", value_name = "DKIM_DOMAIN", default_value = "")]
         dkim_domain: String,
-        /// The DKIM selector (s=): the key's record is <selector>._domainkey.<domain>; empty = no signature.
+        /// The DKIM selector (s=): the key's record is <selector>._domainkey.<domain>; empty = the setting mail.dkim.selector (ao1 by default) when --dkim-domain is given.
         #[arg(long = "dkim-selector", value_name = "DKIM_SELECTOR", default_value = "")]
         dkim_selector: String,
         /// The DKIM private key by reference (PKCS#8 PEM); empty = the key the relay generates and keeps in safe (a file under $AO_DATA/mail/dkim while safe is unavailable).
@@ -239,9 +244,10 @@ enum ShowCmd {
     },
     /// The relay: is the daemon running (its health answer), where it listens, the delivery mode, the queue's numbers, the last delivery, where the DKIM key is, and which prerequisites of direct delivery are missing.
     ///
-    /// Read only. The direct prerequisites: outbound-25 (an exchanger of
-    /// mail.probe-domain greets this node on port 25 — connect, EHLO, QUIT,
-    /// never a message), ptr (mail.helo's addresses reverse to it), spf
+    /// Read only. The direct prerequisites: outbound-25 (the last stored
+    /// result of the port-25 probe with its time, or "not checked yet" — the
+    /// probe runs only at set delivery --mode direct and at test delivery
+    /// --probe-port-25 true, never here), ptr (mail.smtp.helo's addresses reverse to it), spf
     /// (the sender domain's SPF names the node). The DKIM key: in safe, or
     /// a fallback file (safe was unavailable). Exit 0 when the relay
     /// answers ready; 1 when it does not (the rest is still shown).
@@ -265,7 +271,7 @@ enum TestCmd {
     /// delivered; 1 deferred, failed, or no outcome in time; 3 refused (the
     /// address, the relay not taking it).
     #[command(
-        after_long_help = "Examples:\n  aoex mail test delivery --to ops@aomation.de\n  aoex mail test delivery --to ops@aomation.de --from noreply@aomation.net\n  aoex mail test delivery --to ops@aomation.de --via relay --wait-for 60"
+        after_long_help = "Examples:\n  aoex mail test delivery --to ops@aomation.de\n  aoex mail test delivery --to ops@aomation.de --from noreply@aomation.net\n  aoex mail test delivery --to ops@aomation.de --via relay --wait-for 60\n  aoex mail test delivery --to ops@aomation.de --probe-port-25 true"
     )]
     Delivery {
         /// The address the test mail goes to.
@@ -280,6 +286,9 @@ enum TestCmd {
         /// --via relay: seconds to wait for the relay's outcome.
         #[arg(long = "wait-for", value_name = "WAIT_FOR", default_value_t = 30)]
         wait_for: u64,
+        /// true = first probe outbound port 25 (an exchanger of mail.direct.probe-domain: connect, EHLO, QUIT — never a message) and store the result for `show status`; false (the default) = no probe.
+        #[arg(long = "probe-port-25", value_name = "PROBE_PORT_25", default_value_t = false, action = clap::ArgAction::Set)]
+        probe_port_25: bool,
         /// text for a person, json for a program, yaml.
         #[arg(long, value_enum, value_name = "OUTPUT", default_value = "text")]
         output: Output,
@@ -373,7 +382,7 @@ fn run(cli: Cli) -> Result<ExitCode, ops::Fail> {
         Top::Show { cmd: ShowCmd::Queue { state, output } } => show_queue(&env, state, output),
         Top::Show { cmd: ShowCmd::Dns { domain, output } } => show_dns(&env, &domain, output),
         Top::Show { cmd: ShowCmd::Status { output } } => show_status(&env, output),
-        Top::Test { cmd: TestCmd::Delivery { to, from, via, wait_for, output } } => test_delivery(&env, &to, &from, via, wait_for, output),
+        Top::Test { cmd: TestCmd::Delivery { to, from, via, wait_for, probe_port_25, output } } => test_delivery(&env, &to, &from, via, wait_for, probe_port_25, output),
         Top::Retry { cmd: RetryCmd::Message { id } } => retry_message(&env, &id),
         Top::Drop { cmd: DropCmd::Message { id, dry_run } } => drop_message(&env, &id, dry_run),
         Top::Apply { cmd: ApplyCmd::Dns { domain, zone, approval, dry_run, output } } => apply_dns(&env, &domain, &zone, &approval, dry_run, output),

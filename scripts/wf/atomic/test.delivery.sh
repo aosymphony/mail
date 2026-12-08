@@ -5,7 +5,8 @@
 # 1 step(s).
 # Required (export as environment variables): TO
 # Optional (--flag, or environment variable): --workflow, --workload,
-# --from, --via, --wait-for, --output, --time-limit, --memory-limit
+# --from, --via, --wait-for, --probe-port-25, --output, --time-limit,
+# --memory-limit
 # Generated from the wfen workflow by ao/gen-wf-scripts.py — edit the yaml.
 
 set -euo pipefail
@@ -17,6 +18,7 @@ WORKLOAD="${WORKLOAD:-wlen}"
 FROM="${FROM:-}"
 VIA="${VIA:-now}"
 WAIT_FOR="${WAIT_FOR:-30}"
+PROBE_PORT_25="${PROBE_PORT_25:-false}"
 OUTPUT="${OUTPUT:-text}"
 TIME_LIMIT="${TIME_LIMIT:-}"
 MEMORY_LIMIT="${MEMORY_LIMIT:-}"
@@ -28,6 +30,7 @@ while [ $# -gt 0 ]; do
     --from) FROM="$2"; shift 2 ;;
     --via) VIA="$2"; shift 2 ;;
     --wait-for) WAIT_FOR="$2"; shift 2 ;;
+    --probe-port-25) PROBE_PORT_25="$2"; shift 2 ;;
     --output) OUTPUT="$2"; shift 2 ;;
     --time-limit) TIME_LIMIT="$2"; shift 2 ;;
     --memory-limit) MEMORY_LIMIT="$2"; shift 2 ;;
@@ -39,6 +42,6 @@ done
 log() { printf '[%s] %s\n' "$(date -u +%FT%TZ)" "$*" >&2; }
 
 log "Step 1/1: delivery"
-${TIME_LIMIT:+timeout ${TIME_LIMIT}} aoex mail test delivery --to "${TO}" --from "${FROM}" --via "${VIA}" --wait-for "${WAIT_FOR}" --output "${OUTPUT}"
+${TIME_LIMIT:+timeout ${TIME_LIMIT}} aoex mail test delivery --to "${TO}" --from "${FROM}" --via "${VIA}" --wait-for "${WAIT_FOR}" --probe-port-25 "${PROBE_PORT_25}" --output "${OUTPUT}"
 
 log "test delivery complete."

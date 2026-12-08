@@ -14,7 +14,7 @@
 # delivery is ready.
 name: direct-dkim
 description: |-
-  Scenario: mail set delivery --mode direct with DKIM (dry run, then set; safe unavailable: the key generated into the fallback file 0600, MAIL1014W; MAIL1015W names the missing SPF), show delivery, test delivery to a stand-in exchanger (delivered, DKIM-Signature, Received), show dns (dkim missing, spf differs, dmarc missing); refusals MAIL1002E (provider without host, password as a value), MAIL1012E (no address); the audit holds domains only; show status names the fallback key file and the missing SPF (outbound 25 and PTR hold); set delivery again moves the key into safe (stand-in), the SPF published → direct ready, the mail still signed.
+  Scenario: mail set delivery --mode direct with DKIM (dry run, then set; safe unavailable: the key generated into the fallback file 0600, MAIL1014W; MAIL1015W names the missing SPF), show delivery, test delivery to a stand-in exchanger (delivered, DKIM-Signature, Received), show dns (dkim missing, spf differs, dmarc missing); refusals MAIL1002E (provider without host, password as a value), MAIL1012E (no address); the audit holds domains only; show status names the fallback key file and the missing SPF (PTR holds; outbound 25 from the probe set delivery ran — show status never probes: not checked yet before it and after its result is removed); set delivery again moves the key into safe (stand-in), the SPF published → direct ready, the mail still signed; test delivery --probe-port-25 true probes (MAIL1016I) and sends only the test mail.
 runner: shell
 variables:
   WORK: ''   # the scratch for captures. Required.
@@ -38,12 +38,14 @@ tasks:
   command: >-
     set -e;
     aoex mail show delivery > "${WORK}/d0.txt"; grep -q '^delivery   provider (no delivery set yet' "${WORK}/d0.txt";
+    aoex mail show status > "${WORK}/st0.txt" || true; grep -q '^  outbound-25  MISSING not checked yet' "${WORK}/st0.txt"; test ! -e "${AO_DATA}/mail/probe-25.json";
     aoex mail set delivery --mode direct --dkim-domain example.net --dkim-selector ao1 --dry-run > "${WORK}/dry.txt";
     grep -q '^MAIL8120I DRY RUN: nothing changed — set delivery' "${WORK}/dry.txt"; grep -q 'the DKIM key would be kept in safe at safe://bao/kv/ao/mail/dkim/example.net/ao1#private_key' "${WORK}/dry.txt";
     test ! -e "${AO_HOME}/config/mail/mail.yaml"; test ! -e "${AO_DATA}/mail/dkim/example.net.ao1.pem";
     AO_SAFE_BIN=/nonexistent/aoex-safe aoex mail set delivery --mode direct --dkim-domain example.net --dkim-selector ao1 > "${WORK}/set.txt" 2> "${WORK}/set.err"; grep -q '^MAIL1003I the delivery is set: mode direct' "${WORK}/set.txt";
     grep -q '^MAIL1014W the DKIM key is kept in a file, .*example.net.ao1.pem: safe is unavailable' "${WORK}/set.err"; grep -q '^MAIL1015W .*spf: example.net' "${WORK}/set.err";
     test "$(stat -c %a "${AO_DATA}/mail/dkim/example.net.ao1.pem")" = 600;
+    python3 -c 'import json,sys; p=json.load(open(sys.argv[1])); assert p["ok"] is True and "mx.example.net" in p["said"] and p["at"], p' "${AO_DATA}/mail/probe-25.json"; test ! -e "${WORK}/fake/mx/1.eml";
     aoex mail show delivery --output json > "${WORK}/d1.json";
     python3 -c 'import json,sys; d=json.load(open(sys.argv[1]));
     assert (d["mode"], d["dkim"]["domain"], d["dkim"]["selector"], d["direct"]["tls"], d["direct"]["rate_per_domain"]) == ("direct", "example.net", "ao1", "opportunistic", 30), d;
@@ -92,6 +94,7 @@ tasks:
     aoex mail show status --output json > "${WORK}/s0.json" || true;
     python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["dkim_key"]["store"] == "file" and "safe was unavailable" in d["dkim_key"]["note"], d["dkim_key"];
     c={x["name"]: x["ok"] for x in d["direct"]["checks"]}; assert c == {"outbound-25": True, "ptr": True, "spf": False} and d["direct"]["ready"] is False, d["direct"];
+    assert "(checked " in [x for x in d["direct"]["checks"] if x["name"] == "outbound-25"][0]["said"], d["direct"];
     assert d["bounce_to"] == "" and d["delivery_set"] is True, d' "${WORK}/s0.json";
     aoex mail show status > "${WORK}/s0.txt" || true; grep -q '^direct     not ready — spf missing' "${WORK}/s0.txt"; grep -q '^dkim key   a file ' "${WORK}/s0.txt";
     aoex mail set delivery --mode direct --dkim-domain example.net --dkim-selector ao1 --output json > "${WORK}/set2.json" 2> "${WORK}/set2.err";
@@ -100,7 +103,9 @@ tasks:
     test ! -e "${AO_DATA}/mail/dkim/example.net.ao1.pem"; grep -q 'BEGIN PRIVATE KEY' "${SAFE_STANDIN_DIR}"/*; ! grep -q 'PRIVATE KEY' "${WORK}/set2.json" "${WORK}/set2.err" "${AO_DATA}/mail/audit.jsonl" || exit 1;
     python3 -c 'import json,sys; p=sys.argv[1]; s=json.load(open(p)); s["zones"]["example.net"]["1004"]["record"]="v=spf1 a:relay.example.net -all"; json.dump(s, open(p, "w"))' "${WORK}/fake/state.json";
     aoex mail show status > "${WORK}/s1.txt" || true; grep -q '^direct     ready — its prerequisites hold' "${WORK}/s1.txt"; grep -q '^dkim key   in safe at safe://bao/kv/ao/mail/dkim/example.net/ao1#private_key$' "${WORK}/s1.txt";
-    aoex mail test delivery --to ops@example.net > /dev/null; head -1 "${WORK}/fake/mx/2.eml" | grep -q '^DKIM-Signature: .* d=example.net; s=ao1;'
+    aoex mail test delivery --to ops@example.net --probe-port-25 true > /dev/null 2> "${WORK}/t2.err"; grep -q '^MAIL1016I outbound port 25 is open — mx.example.net' "${WORK}/t2.err"; head -1 "${WORK}/fake/mx/2.eml" | grep -q '^DKIM-Signature: .* d=example.net; s=ao1;';
+    test "$(ls "${WORK}/fake/mx/" | grep -c '\.eml$')" -eq 2;
+    rm "${AO_DATA}/mail/probe-25.json"; aoex mail show status > "${WORK}/s2.txt" || true; grep -q 'outbound-25  MISSING not checked yet' "${WORK}/s2.txt"; test ! -e "${AO_DATA}/mail/probe-25.json"
 - name: stop-the-fake-estate
   depends_on: [key-into-safe-and-direct-prerequisites]
   command: >-

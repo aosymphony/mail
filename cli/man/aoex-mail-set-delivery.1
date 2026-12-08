@@ -8,7 +8,7 @@ aoex\-mail\-set\-delivery \- How the relay delivers: direct (to the recipients\*
 .SH DESCRIPTION
 How the relay delivers: direct (to the recipients\*(Aq exchangers) or provider (a smarthost) — the delivery file, as a whole.
 .PP
-No delivery set = provider mode without a smarthost: nothing leaves. direct (the alternative to a provider): the exchangers by the MX lookup, STARTTLS opportunistic (or required), a rate per recipient domain, DKIM\-signed when \-\-dkim\-domain and \-\-dkim\-selector name a signer — the key is generated and kept in safe (safe://bao/kv/ao/mail/dkim/<domain>/<selector>#private_key), in a 0600 file under $AO_DATA/mail/dkim only while safe is unavailable (MAIL1014W), or \-\-dkim\-key\-ref names one; missing prerequisites of direct delivery (outbound 25, PTR, SPF) are warned about (MAIL1015W). provider: \-\-provider mailersend fills host, port and STARTTLS; any other SMTP server by \-\-host/\-\-port; the login \-\-smtp\-user and its password \-\-password\-ref safe://… only (resolved at send time, never stored, printed or logged). The running relay reads the file at its next delivery. Audited. Exit 0; 3 refused (a password that is no safe:// reference, a provider without a host).
+No delivery set = provider mode without a smarthost: nothing leaves. direct (the alternative to a provider): the exchangers by the MX lookup, STARTTLS opportunistic (or required), a rate per recipient domain, DKIM\-signed when \-\-dkim\-domain and \-\-dkim\-selector name a signer — the key is generated and kept in safe (safe://bao/kv/ao/mail/dkim/<domain>/<selector>#private_key), in a 0600 file under $AO_DATA/mail/dkim only while safe is unavailable (MAIL1014W), or \-\-dkim\-key\-ref names one; \-\-mode direct probes outbound port 25 (connect, EHLO, QUIT to an exchanger of mail.direct.probe\-domain — never a message; the result kept for show status) and warns about missing prerequisites (outbound 25, PTR, SPF: MAIL1015W). provider: \-\-provider mailersend fills host, port and STARTTLS; any other SMTP server by \-\-host/\-\-port; the login \-\-smtp\-user and its password \-\-password\-ref safe://… only (resolved at send time, never stored, printed or logged). The running relay reads the file at its next delivery. Audited. Exit 0; 3 refused (a password that is no safe:// reference, a provider without a host).
 .SH OPTIONS
 .TP
 \fB\-\-mode\fR \fI<MODE>\fR
@@ -65,27 +65,29 @@ The smarthost\*(Aqs login; empty = it asks none
 \fB\-\-password\-ref\fR \fI<PASSWORD_REF>\fR [default: ]
 The login\*(Aqs password BY REFERENCE: safe://<store>/<path>#<key> (resolved at send time, never shown); empty = none
 .TP
-\fB\-\-tls\fR \fI<TLS>\fR [default: opportunistic]
-Direct mode\*(Aqs TLS: opportunistic (STARTTLS when offered) or required (a verified certificate, else no delivery)
+\fB\-\-tls\fR \fI<TLS>\fR [default: setting]
+Direct mode\*(Aqs TLS: opportunistic (STARTTLS when offered), required (a verified certificate, else no delivery), or setting (the default) = the setting mail.direct.tls, opportunistic by default
 .br
 
 .br
 \fIPossible values:\fR
 .RS 14
 .IP \(bu 2
+setting: The setting mail.direct.tls (opportunistic by default), read at each delivery
+.IP \(bu 2
 opportunistic
 .IP \(bu 2
 required
 .RE
 .TP
-\fB\-\-rate\-per\-domain\fR \fI<RATE_PER_DOMAIN>\fR [default: 30]
-Direct mode: messages per minute to one recipient domain; the rest wait
+\fB\-\-rate\-per\-domain\fR \fI<RATE_PER_DOMAIN>\fR [default: 0]
+Direct mode: messages per minute to one recipient domain (the rest wait); 0 (the default) = the setting mail.direct.rate\-per\-domain, 30 by default
 .TP
 \fB\-\-dkim\-domain\fR \fI<DKIM_DOMAIN>\fR [default: ]
 The DKIM signing domain (d=); empty = no signature
 .TP
 \fB\-\-dkim\-selector\fR \fI<DKIM_SELECTOR>\fR [default: ]
-The DKIM selector (s=): the key\*(Aqs record is <selector>._domainkey.<domain>; empty = no signature
+The DKIM selector (s=): the key\*(Aqs record is <selector>._domainkey.<domain>; empty = the setting mail.dkim.selector (ao1 by default) when \-\-dkim\-domain is given
 .TP
 \fB\-\-dkim\-key\-ref\fR \fI<DKIM_KEY_REF>\fR [default: ]
 The DKIM private key by reference (PKCS#8 PEM); empty = the key the relay generates and keeps in safe (a file under $AO_DATA/mail/dkim while safe is unavailable)

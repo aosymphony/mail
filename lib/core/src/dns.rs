@@ -1,6 +1,6 @@
 //! THE MX LOOKUP of direct delivery: a small DNS client (RFC 1035) over
 //! UDP, TCP when the answer is truncated, to the system's resolvers
-//! (`/etc/resolv.conf`) or the ones `mail.resolver` names. It asks MX, A,
+//! (`/etc/resolv.conf`) or the ones `mail.dns.resolver` names. It asks MX, A,
 //! AAAA and TXT; it follows nothing else (a CNAME in an answer is read
 //! through: the records of the name it points to are in the same answer).
 //!

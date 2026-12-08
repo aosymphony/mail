@@ -62,13 +62,13 @@ JSON
   done
   free_port > "$dir/submit-port"; free_port > "$dir/health-port"
   cat > "$AO_HOME/config/mail/mail.env" <<ENV
-AO_MAIL_LISTEN=127.0.0.1:$(cat "$dir/submit-port")
+AO_MAIL_SUBMIT_LISTEN=127.0.0.1:$(cat "$dir/submit-port")
 AO_MAIL_HEALTH_LISTEN=127.0.0.1:$(cat "$dir/health-port")
-AO_MAIL_RESOLVER=127.0.0.1:$(cat "$dir/dns-port")
-AO_MAIL_MX_PORT=$(cat "$dir/mx-port")
-AO_MAIL_HELO=relay.example.net
-AO_MAIL_TIMEOUT=5
-AO_MAIL_PROBE_DOMAIN=example.net
+AO_MAIL_DNS_RESOLVER=127.0.0.1:$(cat "$dir/dns-port")
+AO_MAIL_DIRECT_MX_PORT=$(cat "$dir/mx-port")
+AO_MAIL_SMTP_HELO=relay.example.net
+AO_MAIL_SMTP_TIMEOUT=5
+AO_MAIL_DIRECT_PROBE_DOMAIN=example.net
 AO_MAIL_BOUNCE_TO=none
 ENV
   cat > "$AO_HOME/config/dnsm/dnsm.yaml" <<YAML

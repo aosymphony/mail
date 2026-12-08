@@ -7,3 +7,4 @@ target
 
 # python bytecode of the generators
 __pycache__/
+docs/md/.build.tmp.md

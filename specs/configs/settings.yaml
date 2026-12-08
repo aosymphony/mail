@@ -17,7 +17,7 @@ settings:
     file: config/mail/mail.env
     env: AO_MAIL_CONFIG_FILE
     label: delivery file
-    type: path
+    type: text
     default: ""
     help: >-
       The delivery file `aoex mail set delivery` writes and the relay
@@ -25,12 +25,12 @@ settings:
       password's reference, direct mode's TLS and rate, the DKIM
       signer). Empty = `$AO_HOME/config/mail/mail.yaml`.
     applies: [next-command]
-  - key: mail.listen
+  - key: mail.submit.listen
     group: connections
     scope: estate
     store: env-file
     file: config/mail/mail.env
-    env: AO_MAIL_LISTEN
+    env: AO_MAIL_SUBMIT_LISTEN
     label: submission address(es)
     type: string
     default: "127.0.0.1:2525"
@@ -42,12 +42,12 @@ settings:
       (192.168.201.<n>:2525) when another node submits. Never a public
       address: who may submit is where they connect from.
     applies: [next-command, "restart:ao-mail.service"]
-  - key: mail.allow
+  - key: mail.submit.allow
     group: security
     scope: estate
     store: env-file
     file: config/mail/mail.env
-    env: AO_MAIL_ALLOW
+    env: AO_MAIL_SUBMIT_ALLOW
     label: clients that may submit
     type: string
     default: "127.0.0.0/8, ::1/128, 192.168.201.0/24"
@@ -72,26 +72,26 @@ settings:
       health listener. An address already taken is said once and the
       relay runs on.
     applies: ["restart:ao-mail.service"]
-  - key: mail.expiry
+  - key: mail.queue.expiry
     group: runs
     scope: estate
     store: env-file
     file: config/mail/mail.env
-    env: AO_MAIL_EXPIRY
+    env: AO_MAIL_QUEUE_EXPIRY
     label: expiry (seconds)
     type: int
     default: 172800
     help: >-
-      Seconds a message may wait undelivered (retries 1 min, 5 min, 15
-      min, 30 min, 1 h, 2 h, then every 4 h); past it the message fails
-      and a bounce notice goes to mail.bounce-to. 172800 = 48 hours.
+      Seconds a message may wait undelivered (retried by
+      mail.retry.backoff); past it the message fails
+      and a bounce notice goes to mail.bounce.to. 172800 = 48 hours.
     applies: [next-command, "restart:ao-mail.service"]
-  - key: mail.max-size
+  - key: mail.queue.max-size
     group: runs
     scope: estate
     store: env-file
     file: config/mail/mail.env
-    env: AO_MAIL_MAX_SIZE
+    env: AO_MAIL_QUEUE_MAX_SIZE
     label: largest message (bytes)
     type: int
     default: 10485760
@@ -99,7 +99,7 @@ settings:
       The largest message the relay takes (552 above it); 10485760 = 10
       MiB.
     applies: ["restart:ao-mail.service"]
-  - key: mail.bounce-to
+  - key: mail.bounce.to
     group: runs
     scope: estate
     store: env-file
@@ -116,28 +116,142 @@ settings:
       kept in $AO_DATA/mail/failed and shown by `aoex mail show queue
       --state failed` either way.
     applies: [next-command, "restart:ao-mail.service"]
-  - key: mail.probe-domain
+  - key: mail.direct.probe-domain
     group: connections
     scope: estate
     store: env-file
     file: config/mail/mail.env
-    env: AO_MAIL_PROBE_DOMAIN
+    env: AO_MAIL_DIRECT_PROBE_DOMAIN
     label: port-25 probe domain
     type: string
-    default: gmail.com
+    default: aomation.de
     help: >-
-      The domain whose exchanger `aoex mail show status` connects to on
-      port 25 to learn whether this node may deliver directly (connect,
-      greeting, EHLO, QUIT — never a message).
+      The domain whose exchanger the port-25 probe connects to, to learn
+      whether this node may deliver directly (connect, greeting, EHLO,
+      QUIT — never a message). The probe runs on demand only: at `aoex
+      mail set delivery --mode direct` and at `aoex mail test delivery
+      --probe-port-25 true`; `show status` shows its last result.
+      aomation.de = the company's own Microsoft 365 exchanger.
     applies: [next-command]
-  - key: mail.helo
+  - key: mail.retry.backoff
+    group: runs
+    scope: estate
+    store: env-file
+    file: config/mail/mail.env
+    env: AO_MAIL_RETRY_BACKOFF
+    label: retry waits (seconds)
+    type: string
+    default: "60,300,900,1800,3600,7200,14400"
+    help: >-
+      The waits between delivery attempts, in seconds, comma-separated;
+      the last one repeats until mail.queue.expiry. Default 1 min, 5 min,
+      15 min, 30 min, 1 h, 2 h, then every 4 h.
+    applies: [next-command, "restart:ao-mail.service"]
+  - key: mail.direct.tls
+    group: security
+    scope: estate
+    store: env-file
+    file: config/mail/mail.env
+    env: AO_MAIL_DIRECT_TLS
+    label: direct mode's TLS
+    type: enum
+    values:
+      - { value: opportunistic, meaning: "STARTTLS when offered, the certificate not checked" }
+      - { value: required, meaning: "STARTTLS with a verified certificate, else deferred" }
+    default: opportunistic
+    help: >-
+      Direct delivery's TLS rule unless the delivery file names one
+      (`set delivery --tls`): opportunistic = STARTTLS when the
+      exchanger offers it, the certificate not required to verify;
+      required = STARTTLS with a verified certificate, else the
+      recipient is deferred.
+    applies: [next-command, "restart:ao-mail.service"]
+  - key: mail.direct.rate-per-domain
+    group: runs
+    scope: estate
+    store: env-file
+    file: config/mail/mail.env
+    env: AO_MAIL_DIRECT_RATE_PER_DOMAIN
+    label: messages a minute per domain
+    type: int
+    default: 30
+    help: >-
+      Direct delivery's messages per minute to one recipient domain
+      unless the delivery file names a rate (`set delivery
+      --rate-per-domain`); the rest wait for the next round.
+    applies: [next-command, "restart:ao-mail.service"]
+  - key: mail.dkim.selector
+    group: security
+    scope: estate
+    store: env-file
+    file: config/mail/mail.env
+    env: AO_MAIL_DKIM_SELECTOR
+    label: DKIM selector
+    type: string
+    default: ao1
+    help: >-
+      The DKIM selector `set delivery --dkim-domain` uses when
+      --dkim-selector names none; the key's record is
+      <selector>._domainkey.<domain>.
+    applies: [next-command]
+  - key: mail.dkim.key-bits
+    group: security
+    scope: estate
+    store: env-file
+    file: config/mail/mail.env
+    env: AO_MAIL_DKIM_KEY_BITS
+    label: DKIM key size (bits)
+    type: enum
+    values:
+      - { value: "2048", meaning: "RSA 2048 (one TXT string)" }
+      - { value: "3072", meaning: "RSA 3072" }
+      - { value: "4096", meaning: "RSA 4096" }
+    default: "2048"
+    help: >-
+      The size of the RSA key `set delivery` generates: 2048, 3072 or
+      4096 bits (2048 fits a TXT record in one string; larger keys
+      need DNS that splits it).
+    applies: [next-command]
+  - key: mail.dkim.store
+    group: security
+    scope: estate
+    store: env-file
+    file: config/mail/mail.env
+    env: AO_MAIL_DKIM_STORE
+    label: DKIM key place in safe
+    type: string
+    default: "safe://bao/kv/ao/mail/dkim"
+    help: >-
+      Where `set delivery` keeps a generated DKIM key in the estate's
+      secret store: <store>/<domain>/<selector>#private_key. A file
+      under $AO_DATA/mail/dkim (0600) only while safe is unavailable.
+    applies: [next-command]
+  - key: mail.dns.dmarc-policy
+    group: security
+    scope: estate
+    store: env-file
+    file: config/mail/mail.env
+    env: AO_MAIL_DNS_DMARC_POLICY
+    label: DMARC policy written
+    type: enum
+    values:
+      - { value: none, meaning: "report only" }
+      - { value: quarantine, meaning: "failing mail to spam" }
+      - { value: reject, meaning: "failing mail refused" }
+    default: quarantine
+    help: >-
+      The DMARC policy `aoex mail apply dns` writes for a domain that
+      publishes none: none, quarantine or reject. An existing DMARC
+      record is never changed.
+    applies: [next-command]
+  - key: mail.smtp.helo
     group: connections
     scope: estate
     store: env-file
     file: config/mail/mail.env
-    env: AO_MAIL_HELO
+    env: AO_MAIL_SMTP_HELO
     label: HELO name
-    type: string
+    type: text
     default: ""
     help: >-
       The name the relay greets other servers with and signs its
@@ -145,12 +259,12 @@ settings:
       mail show dns`). It should be the node's public name with a
       matching reverse name. Empty = the node's host name.
     applies: [next-command, "restart:ao-mail.service"]
-  - key: mail.timeout
+  - key: mail.smtp.timeout
     group: connections
     scope: estate
     store: env-file
     file: config/mail/mail.env
-    env: AO_MAIL_TIMEOUT
+    env: AO_MAIL_SMTP_TIMEOUT
     label: SMTP timeout (seconds)
     type: int
     default: 60
@@ -158,12 +272,12 @@ settings:
       Seconds one step of a delivery (connect, an answer) may take, 1 to
       600.
     applies: [next-command, "restart:ao-mail.service"]
-  - key: mail.mx-port
+  - key: mail.direct.mx-port
     group: connections
     scope: estate
     store: env-file
     file: config/mail/mail.env
-    env: AO_MAIL_MX_PORT
+    env: AO_MAIL_DIRECT_MX_PORT
     label: exchangers' port
     type: int
     default: 25
@@ -171,14 +285,14 @@ settings:
       The port direct delivery connects to at a recipient's exchanger:
       25. Another only for a test exchanger.
     applies: [next-command, "restart:ao-mail.service"]
-  - key: mail.resolver
+  - key: mail.dns.resolver
     group: connections
     scope: estate
     store: env-file
     file: config/mail/mail.env
-    env: AO_MAIL_RESOLVER
+    env: AO_MAIL_DNS_RESOLVER
     label: resolver
-    type: string
+    type: text
     default: ""
     help: >-
       The DNS servers the MX lookup asks (<ip> or <ip>:<port>, comma-
@@ -191,7 +305,7 @@ settings:
     file: config/mail/mail.env
     env: AO_MAIL_TLS_CA_FILE
     label: trusted CA file
-    type: path
+    type: text
     default: ""
     help: >-
       A PEM file of certificate authorities a verified TLS connection

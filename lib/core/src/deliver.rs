@@ -11,7 +11,7 @@
 //! After an attempt: every recipient taken → the message leaves the queue;
 //! a permanent refusal → that recipient failed; recipients left → the
 //! message is deferred by the backoff, failed when past the expiry. A
-//! failed message gets a bounce notice when `mail.bounce-to` names an
+//! failed message gets a bounce notice when `mail.bounce.to` names an
 //! address (never for a bounce). Every outcome is an audit line.
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
@@ -172,13 +172,14 @@ impl Deliverer {
                     by_domain.entry(dom).or_default().push(a.clone());
                 }
                 for (dom, rcpts) in by_domain {
-                    if !self.take_rate(&dom, d.direct.rate_per_domain) {
+                    let rate = d.direct.rate(&self.settings);
+                    if !self.take_rate(&dom, rate) {
                         for r in rcpts {
-                            results.push((r, RcptResult::Temporary(format!("the rate for {dom} ({} a minute) is used up", d.direct.rate_per_domain))));
+                            results.push((r, RcptResult::Temporary(format!("the rate for {dom} ({rate} a minute) is used up"))));
                         }
                         continue;
                     }
-                    match self.direct(&dom, d.direct.tls, &q.from, &rcpts, &data) {
+                    match self.direct(&dom, d.direct.tls(&self.settings), &q.from, &rcpts, &data) {
                         Ok(r) => results.extend(rcpts.into_iter().zip(r)),
                         Err(f) => {
                             for r in rcpts {
@@ -301,7 +302,7 @@ impl Deliverer {
         } else {
             q.state = State::Deferred;
             q.last_error = reason.clone();
-            q.next_attempt = now() + backoff(q.attempts);
+            q.next_attempt = now() + backoff(&self.settings.retry_backoff, q.attempts);
             let _ = self.store.save(q);
             Outcome::Deferred(q.next_attempt)
         };
@@ -324,7 +325,7 @@ impl Deliverer {
         outcome
     }
 
-    /// The bounce notice of a failed message (to `mail.bounce-to`; never
+    /// The bounce notice of a failed message (to `mail.bounce.to`; never
     /// for a bounce itself, never when no address is set).
     fn bounce(&self, q: &Queued, reason: &str) {
         if self.settings.bounce_to.is_empty() || q.from.is_empty() {
