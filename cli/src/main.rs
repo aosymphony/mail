@@ -255,7 +255,9 @@ enum TestCmd {
     /// relay (`drop message` takes it out). Audited by domain. Exit 0
     /// delivered; 1 deferred, failed, or no outcome in time; 3 refused (the
     /// address, the relay not taking it).
-    #[command(after_long_help = "Examples:\n  aoex mail test delivery --to ops@aomation.de\n  aoex mail test delivery --to ops@aomation.de --from noreply@aomation.net\n  aoex mail test delivery --to ops@aomation.de --via relay --wait-for 60")]
+    #[command(
+        after_long_help = "Examples:\n  aoex mail test delivery --to ops@aomation.de\n  aoex mail test delivery --to ops@aomation.de --from noreply@aomation.net\n  aoex mail test delivery --to ops@aomation.de --via relay --wait-for 60"
+    )]
     Delivery {
         /// The address the test mail goes to.
         #[arg(long, value_name = "TO", required = true)]

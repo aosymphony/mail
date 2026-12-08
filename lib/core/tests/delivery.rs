@@ -182,7 +182,7 @@ fn provider_mode_starttls_verified_login_from_safe_never_logged() {
     let pki = fndn_tls::testkit::TestPki::new(fndn_tls::testkit::CertKind::EcdsaP256).unwrap();
     let smarthost = Sink::start(Rules { tls: Some(mail_core::sink::server_config(&pki.cert_pem, &pki.key_pem)), login: Some(("ao-relay".into(), "pa55-w0rd".into())), rcpt: None });
     let mut e = Estate::new(dns(), 9);
-    e.env.insert("AO_MAIL_CA_FILE".into(), pki.ca_pem.display().to_string());
+    e.env.insert("AO_MAIL_TLS_CA_FILE".into(), pki.ca_pem.display().to_string());
     let safe = safe_standin(e.paths.home.parent().unwrap(), "pa55-w0rd");
     std::env::set_var("AO_SAFE_BIN", &safe);
     e.delivery(&Delivery {
@@ -228,7 +228,7 @@ fn provider_mode_starttls_verified_login_from_safe_never_logged() {
     assert!(matches!(e.deliverer().attempt(&mut q), Outcome::Deferred(_)));
     assert!(Store::new(&e.paths).load(&q.id).unwrap().unwrap().last_error.contains("not there"));
     // the CA not trusted: the certificate is refused, nothing sent
-    e.env.remove("AO_MAIL_CA_FILE");
+    e.env.remove("AO_MAIL_TLS_CA_FILE");
     e.delivery(&Delivery {
         mode: Mode::Provider,
         provider: Some(Smarthost {

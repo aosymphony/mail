@@ -11,7 +11,7 @@
 # no answer.
 name: relay-health-contract
 description: |-
-  Scenario: mail serve — /health/live, /health/ready, /health in application/health+json (pass; submission:ehlo, queue:writable, queue:oldest); test delivery --via relay delivered through the listener; show status running/ready; mail.allow refusing the loopback (554, MAIL1013E, nothing queued); stopped → show status exit 1, no health answer.
+  Scenario: mail serve — /health/live, /health/ready, /health in application/health+json (pass; submission:ehlo, queue:writable, queue:oldest); test delivery --via relay delivered through the listener; show status running/ready; an unwritable queue fails /health/ready (503, queue:writable fail); mail.allow refusing the loopback (554, MAIL1013E, nothing queued); stopped → show status exit 1, no health answer.
 runner: shell
 variables:
   WORK: ''   # the scratch for captures. Required.
@@ -23,7 +23,7 @@ sandbox:
     HOME: $CASE_TMP/user
 tier: single-fake
 audience: quick
-kinds: [cli, integration, stress]
+kinds: [cli, unit, integration, stress]
 tasks:
 - name: start-the-fake-estate-and-the-relay
   command: >-
@@ -56,8 +56,15 @@ tasks:
     for i in $(seq 20); do aoex mail test delivery --to "load$i@example.net" --via relay --wait-for 30 > "${WORK}/load$i.txt" 2>&1 & done; wait;
     test "$(cat "${WORK}"/load*.txt | grep -c 'is delivered')" -eq 20; test "$(ls "${WORK}/fake/mx/"*.eml | wc -l)" -eq 21;
     aoex mail show queue | grep -q '^the queue is empty'
-- name: a-stranger-is-refused
+- name: an-unwritable-queue-fails
   depends_on: [twenty-senders-at-once]
+  command: >-
+    set -e; chmod 500 "${AO_DATA}/mail/queue"; h="${REPO}/specs/test/cli/fixtures/health-get.py";
+    python3 "$h" "${WORK}/fake/health-port" /health/ready > "${WORK}/ready.txt"; grep -q '^503 .*"status":"fail"' "${WORK}/ready.txt";
+    python3 "$h" "${WORK}/fake/health-port" /health | cut -d' ' -f2- | python3 -c 'import json,sys; c=json.load(sys.stdin)["checks"]; assert c["queue:writable"][0]["status"] == "fail", c';
+    rc=0; aoex mail show status > /dev/null || rc=$?; chmod 700 "${AO_DATA}/mail/queue"; test "$rc" -eq 1
+- name: a-stranger-is-refused
+  depends_on: [an-unwritable-queue-fails]
   command: >-
     set -e; kill "$(cat "${WORK}/fake/relay-pid")"; sleep 0.3;
     AO_MAIL_ALLOW=192.0.2.0/24 setsid aoex mail serve > "${WORK}/relay2.log" 2>&1 < /dev/null & echo $! > "${WORK}/fake/relay-pid";
@@ -69,7 +76,7 @@ tasks:
   command: >-
     set -e; kill "$(cat "${WORK}/fake/relay-pid")"; rm -f "${WORK}/fake/relay-pid"; sleep 0.3;
     rc=0; aoex mail show status > "${WORK}/s.txt" || rc=$?; test "$rc" -eq 1; grep -q '^relay      not answering' "${WORK}/s.txt";
-    ! python3 -c 'import sys,urllib.request; urllib.request.urlopen("http://127.0.0.1:"+open(sys.argv[1]).read().strip()+"/health/ready", timeout=2)' "${WORK}/fake/health-port" 2>/dev/null || exit 1
+    python3 "${REPO}/specs/test/cli/fixtures/health-get.py" "${WORK}/fake/health-port" /health/ready | grep -q '^000 '
 - name: stop-the-fake-estate
   depends_on: [stopped-relay-is-said]
   command: >-
@@ -82,6 +89,8 @@ edges:
 - from: test-mail-through-the-listener
   to: twenty-senders-at-once
 - from: twenty-senders-at-once
+  to: an-unwritable-queue-fails
+- from: an-unwritable-queue-fails
   to: a-stranger-is-refused
 - from: a-stranger-is-refused
   to: stopped-relay-is-said

@@ -15,11 +15,13 @@ variables:
   WORKLOAD: 'wlen'  # wlen | slurm — the workload engine that places its work
   TO: ''  # The address the test mail goes to
   FROM: ''  # The sender; empty = noreply@ the DKIM domain, else noreply@ the relay's HELO name
+  VIA: 'now'  # now = this command delivers it at once (the relay's delivery path, no daemon needed); relay = it is submitted to the running relay's listener like any sender's mail and the relay's outcome waited for — now | relay
+  WAIT_FOR: '30'  # --via relay: seconds to wait for the relay's outcome
   OUTPUT: 'text'  # text for a person, json for a program, yaml — text | json | yaml
   TIME_LIMIT: ''  # the step's time limit (90s, 30m, 2h); empty = none — wlen ends the step at it
   MEMORY_LIMIT: ''  # the step's memory limit (512MiB, 8GiB); empty = none
 tasks:
 - name: delivery
   command: >-
-    aoex mail test delivery --to "${TO}" --from "${FROM}" --output "${OUTPUT}"
+    aoex mail test delivery --to "${TO}" --from "${FROM}" --via "${VIA}" --wait-for "${WAIT_FOR}" --output "${OUTPUT}"
   constraints: {time: '${TIME_LIMIT}', memory: '${MEMORY_LIMIT}'}

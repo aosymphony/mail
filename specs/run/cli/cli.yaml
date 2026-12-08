@@ -472,6 +472,8 @@ commands:
             parameters:
             - to
             - from
+            - via
+            - wait-for
             - output
   show:
     about: |-
@@ -602,10 +604,12 @@ commands:
           the outcome said (delivered, deferred with the reason, failed).
 
           The mail says it is AO's test. It goes through the same path as
-          every message (DKIM, TLS, the provider's login); a deferred one
-          stays in the queue for the relay (`drop message` takes it out).
-          Audited by domain. Exit 0 delivered; 1 deferred or failed; 3
-          refused.
+          every message (DKIM, TLS, the provider's login); --via relay
+          submits it to the running relay's listener as every sender does,
+          and waits for the relay's outcome. A deferred one stays in the
+          queue for the relay (`drop message` takes it out). Audited by
+          domain. Exit 0 delivered; 1 deferred, failed, or no outcome in
+          time; 3 refused (the address, the relay not taking it).
         parameters:
           to:
             help: |-
@@ -620,6 +624,24 @@ commands:
             type: string
             value: FROM
             default: ''
+          via:
+            help: |-
+              now = this command delivers it at once (the relay's
+              delivery path, no daemon needed); relay = it is
+              submitted to the running relay's listener like any
+              sender's mail and the relay's outcome waited for
+            type: enum
+            value: VIA
+            default: now
+            possible_values:
+            - now
+            - relay
+          wait-for:
+            help: |-
+              --via relay: seconds to wait for the relay's outcome
+            type: uint
+            value: WAIT_FOR
+            default: '30'
           output:
             help: |-
               text for a person, json for a program, yaml

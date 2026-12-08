@@ -174,7 +174,7 @@ settings:
     scope: estate
     store: env-file
     file: config/mail/mail.env
-    env: AO_MAIL_CA_FILE
+    env: AO_MAIL_TLS_CA_FILE
     label: trusted CA file
     type: path
     default: ""

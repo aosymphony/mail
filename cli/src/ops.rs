@@ -453,7 +453,8 @@ pub fn test_delivery(env: &Env, to: &str, from: &str, via: ViaArg, wait_for: u64
             let addrs: Vec<std::net::SocketAddr> = submit.parse().into_iter().collect();
             let refuse = |e: String| fail(3, 1013, &[("addr", &submit), ("reason", &mail_core::addr::redact(&e))]);
             let tcp = mail_core::smtp_client::connect(&addrs, Duration::from_secs(5)).map_err(|f| refuse(f.why))?;
-            let s = mail_core::smtp_client::Session { helo: "aoex-mail-test", host: "127.0.0.1", tls: mail_core::smtp_client::Tls::Never, login: None, timeout: Duration::from_secs(10), extra_ca: &[] };
+            let s =
+                mail_core::smtp_client::Session { helo: "aoex-mail-test", host: "127.0.0.1", tls: mail_core::smtp_client::Tls::Never, login: None, timeout: Duration::from_secs(10), extra_ca: &[] };
             let (r, answer) = mail_core::smtp_client::send_reply(tcp, &s, &from, &[to.full()], body.as_bytes()).map_err(|f| refuse(f.why))?;
             if let Some(mail_core::smtp_client::RcptResult::Permanent(t) | mail_core::smtp_client::RcptResult::Temporary(t)) = r.first() {
                 return Err(refuse(t.clone()));
@@ -465,7 +466,11 @@ pub fn test_delivery(env: &Env, to: &str, from: &str, via: ViaArg, wait_for: u64
             env.audit(json!({"at": mail_core::audit::now(), "by": mail_core::audit::account(), "action": "test-submitted", "id": id, "domains": [to.domain.clone()]}));
             let until = std::time::Instant::now() + Duration::from_secs(wait_for);
             loop {
-                let seen = mail_core::audit::lines(&env.paths.audit_file()).unwrap_or_default().into_iter().rev().find(|l| l["id"] == id.as_str() && matches!(l["action"].as_str(), Some("delivered" | "deferred" | "failed")));
+                let seen = mail_core::audit::lines(&env.paths.audit_file())
+                    .unwrap_or_default()
+                    .into_iter()
+                    .rev()
+                    .find(|l| l["id"] == id.as_str() && matches!(l["action"].as_str(), Some("delivered" | "deferred" | "failed")));
                 if let Some(l) = seen {
                     break (id, l["action"].as_str().unwrap_or("").to_string(), l["error"].as_str().unwrap_or("").to_string());
                 }

@@ -21,7 +21,7 @@ sandbox:
     HOME: $CASE_TMP/user
 tier: single-fake
 audience: quick
-kinds: [cli, integration]
+kinds: [cli, unit, integration]
 tasks:
 - name: start-the-fake-estate
   command: >-

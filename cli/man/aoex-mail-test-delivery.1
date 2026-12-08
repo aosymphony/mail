@@ -4,11 +4,11 @@
 .SH NAME
 aoex\-mail\-test\-delivery \- A test mail through the delivery now: queued, delivered at once, the outcome said (delivered, deferred with the reason, failed)
 .SH SYNOPSIS
-\fBaoex\-mail\-test\-delivery\fR <\fB\-\-to\fR> [\fB\-\-from\fR] [\fB\-\-output\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+\fBaoex\-mail\-test\-delivery\fR <\fB\-\-to\fR> [\fB\-\-from\fR] [\fB\-\-via\fR] [\fB\-\-wait\-for\fR] [\fB\-\-output\fR] [\fB\-h\fR|\fB\-\-help\fR] 
 .SH DESCRIPTION
 A test mail through the delivery now: queued, delivered at once, the outcome said (delivered, deferred with the reason, failed).
 .PP
-The mail says it is AO\*(Aqs test. It goes through the same path as every message (DKIM, TLS, the provider\*(Aqs login); a deferred one stays in the queue for the relay (`drop message` takes it out). Audited by domain. Exit 0 delivered; 1 deferred or failed; 3 refused.
+The mail says it is AO\*(Aqs test. It goes through the same path as every message (DKIM, TLS, the provider\*(Aqs login); \-\-via relay submits it to the running relay\*(Aqs listener as every sender does, and waits for the relay\*(Aqs outcome. A deferred one stays in the queue for the relay (`drop message` takes it out). Audited by domain. Exit 0 delivered; 1 deferred, failed, or no outcome in time; 3 refused (the address, the relay not taking it).
 .SH OPTIONS
 .TP
 \fB\-\-to\fR \fI<TO>\fR
@@ -16,6 +16,22 @@ The address the test mail goes to
 .TP
 \fB\-\-from\fR \fI<FROM>\fR [default: ]
 The sender; empty = noreply@ the DKIM domain, else noreply@ the relay\*(Aqs HELO name
+.TP
+\fB\-\-via\fR \fI<VIA>\fR [default: now]
+now = this command delivers it at once (the relay\*(Aqs delivery path, no daemon needed); relay = it is submitted to the running relay\*(Aqs listener like any sender\*(Aqs mail and the relay\*(Aqs outcome waited for
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+now
+.IP \(bu 2
+relay
+.RE
+.TP
+\fB\-\-wait\-for\fR \fI<WAIT_FOR>\fR [default: 30]
+\-\-via relay: seconds to wait for the relay\*(Aqs outcome
 .TP
 \fB\-\-output\fR \fI<OUTPUT>\fR [default: text]
 text for a person, json for a program, yaml
@@ -38,3 +54,4 @@ Print help (see a summary with \*(Aq\-h\*(Aq)
 Examples:
   aoex mail test delivery \-\-to ops@aomation.de
   aoex mail test delivery \-\-to ops@aomation.de \-\-from noreply@aomation.net
+  aoex mail test delivery \-\-to ops@aomation.de \-\-via relay \-\-wait\-for 60

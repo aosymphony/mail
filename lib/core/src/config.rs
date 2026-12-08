@@ -130,7 +130,7 @@ impl Settings {
             v if v.is_empty() => host_name(),
             v => v,
         };
-        let ca_file = Some(get("AO_MAIL_CA_FILE")).filter(|v| !v.is_empty()).map(PathBuf::from);
+        let ca_file = Some(get("AO_MAIL_TLS_CA_FILE")).filter(|v| !v.is_empty()).map(PathBuf::from);
         Ok(Settings { config_file, listen, allow, health_listen, expiry_secs, max_size, mx_port, resolver, bounce_to: get("AO_MAIL_BOUNCE_TO"), helo, timeout_secs, ca_file })
     }
 
