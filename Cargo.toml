@@ -29,13 +29,13 @@ readme       = "README.md"
 [workspace.dependencies]
 mail-core    = { path = "lib/core" }
 # THE FLEET POLICY and the CLI surface spec (gen-specs-cli), as every family
-command-spec = { git = "https://github.com/aosymphony/clap.git", tag = "v1.1.50", features = ["clap-bridge"] }
+command-spec = { git = "https://github.com/aosymphony/clap.git", tag = "v1.1.51", features = ["clap-bridge"] }
 # the fleet primitives: secret references (safe://) and the hash-chained journal
-fndn-prim    = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.50", features = ["journal"] }
+fndn-prim    = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.51", features = ["journal"] }
 # THE AO TLS provider (aws-lc-rs, hybrid post-quantum key exchange first) under STARTTLS
-fndn-tls     = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.50" }
+fndn-tls     = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.51" }
 # the health contract every AO daemon serves
-fndn-health  = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.50" }
+fndn-health  = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.51" }
 clap         = { version = "4", features = ["derive", "env", "string"] }
 clap_mangen  = "0.2"
 serde        = { version = "1", features = ["derive"] }
