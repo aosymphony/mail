@@ -392,6 +392,24 @@ pub fn apply_dns(env: &Env, domain: &str, zone: &str, approval: &str, dry_run: b
     Ok(if bad > 0 { ExitCode::from(1) } else { ExitCode::SUCCESS })
 }
 
+/// The relay as `show status` says it: RUNNING when its submission listener
+/// answers, READY when it runs and its health listener (when one is set) answers 200.
+struct Relay {
+    running: bool,
+    ready: bool,
+}
+
+impl Relay {
+    fn of(answers: bool, health: Option<&Value>) -> Relay {
+        Relay { running: answers, ready: answers && health.is_none_or(|h| h["code"] == 200) }
+    }
+}
+
+/// Direct delivery is ready when every prerequisite was checked and holds (none checked: not ready).
+fn direct_ready(checks: &[mail_core::prereq::Check]) -> bool {
+    !checks.is_empty() && checks.iter().all(|c| c.ok)
+}
+
 pub fn show_status(env: &Env, output: Output) -> Result<ExitCode, Fail> {
     let d = Delivery::load(&env.settings.config_file);
     let store = Store::new(&env.paths);
@@ -408,10 +426,10 @@ pub fn show_status(env: &Env, output: Output) -> Result<ExitCode, Fail> {
     let addrs: Vec<std::net::SocketAddr> = submit.parse().into_iter().collect();
     let listening = mail_core::smtp_client::probe(&addrs, &env.settings.helo, Duration::from_secs(3));
     let state: Value = std::fs::read(env.paths.state_file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null);
-    let ready = listening.is_ok() && health.as_ref().is_none_or(|h| h["code"] == 200);
+    let relay = Relay::of(listening.is_ok(), health.as_ref());
     let set = Delivery::exists(&env.settings.config_file);
     let checks = d.as_ref().map(|d| mail_core::prereq::direct(&env.paths, &env.settings, d, false)).unwrap_or_default();
-    let direct_ready = !checks.is_empty() && checks.iter().all(|c| c.ok);
+    let direct_is_ready = direct_ready(&checks);
     let key = d.as_ref().map(|d| KeyStore::of(&env.paths, d)).unwrap_or(KeyStore::None);
     let key_v = match &key {
         KeyStore::None => json!({"store": "none"}),
@@ -421,8 +439,8 @@ pub fn show_status(env: &Env, output: Output) -> Result<ExitCode, Fail> {
         KeyStore::File(p) => json!({"store": "file", "path": p.display().to_string(), "note": "safe was unavailable when the key was made — `aoex mail set delivery` again moves it into safe"}),
     };
     let v = json!({
-        "running": listening.is_ok(),
-        "ready": ready,
+        "running": relay.running,
+        "ready": relay.ready,
         "submit": submit,
         "submit_answer": listening.clone().unwrap_or_else(|e| e),
         "health": health,
@@ -432,7 +450,7 @@ pub fn show_status(env: &Env, output: Output) -> Result<ExitCode, Fail> {
         "daemon": state,
         "delivery_set": set,
         "bounce_to": env.settings.bounce_to,
-        "direct": {"ready": direct_ready, "checks": checks},
+        "direct": {"ready": direct_ready(&checks), "checks": checks},
         "dkim_key": key_v,
     });
     let mut t = vec![
@@ -470,7 +488,7 @@ pub fn show_status(env: &Env, output: Output) -> Result<ExitCode, Fail> {
         ),
         format!(
             "direct     {}",
-            if direct_ready {
+            if direct_is_ready {
                 "ready — its prerequisites hold".to_string()
             } else {
                 format!("not ready — {} missing", checks.iter().filter(|c| !c.ok).map(|c| c.name).collect::<Vec<_>>().join(", "))
@@ -487,7 +505,7 @@ pub fn show_status(env: &Env, output: Output) -> Result<ExitCode, Fail> {
         t.push(format!("last       {} {} {} ({})", l["at"].as_str().unwrap_or(""), l["action"].as_str().unwrap_or(""), l["id"].as_str().unwrap_or(""), l["domains"]));
     }
     out(output, &v, &t.join("\n"));
-    Ok(if ready { ExitCode::SUCCESS } else { ExitCode::from(1) })
+    Ok(if relay.ready { ExitCode::SUCCESS } else { ExitCode::from(1) })
 }
 
 fn fndn_health_get(url: &str) -> Result<(u16, String), String> {
@@ -602,4 +620,33 @@ pub fn drop_message(env: &Env, id: &str, dry_run: bool) -> Result<ExitCode, Fail
 pub fn serve(env: Env) -> Result<ExitCode, Fail> {
     mail_core::serve::run(env.paths, env.settings).map_err(|e| fail(3, 1010, &[("reason", &e)]))?;
     Ok(ExitCode::SUCCESS)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn show_status_running_and_ready_only_when_the_relay_answers() {
+        // a relay that does not answer: not running, not ready — with or without a health listener
+        let r = Relay::of(false, None);
+        assert!(!r.running && !r.ready, "show_status running/ready false when nothing answers");
+        let r = Relay::of(false, Some(&json!({"code": 200})));
+        assert!(!r.running && !r.ready, "show_status ready false: a health answer alone is no relay");
+        // answering, but its health says no (503) or does not answer (0): running, not ready
+        let r = Relay::of(true, Some(&json!({"code": 503})));
+        assert!(r.running && !r.ready, "show_status ready false on a 503");
+        let r = Relay::of(true, Some(&json!({"code": 0})));
+        assert!(!r.ready, "show_status ready false when the health listener does not answer");
+        // answering, no health listener set, or health 200: ready
+        assert!(Relay::of(true, None).ready && Relay::of(true, Some(&json!({"code": 200}))).ready);
+    }
+
+    #[test]
+    fn direct_ready_needs_every_prerequisite_checked_and_holding() {
+        let ck = |ok| mail_core::prereq::Check { name: "ptr", ok, said: String::new() };
+        assert!(!direct_ready(&[]), "nothing checked: direct delivery is not ready (false)");
+        assert!(!direct_ready(&[ck(true), ck(false)]), "one prerequisite missing: false");
+        assert!(direct_ready(&[ck(true), ck(true)]));
+    }
 }

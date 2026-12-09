@@ -1,0 +1,4 @@
+# The relay's test stand-ins (fake exchanger, smarthost, name server) stand behind the feature
+# testkit of mail-core; a default-features mutation run leaves that code compiled OUT — every
+# mutant there passes the suite untouched and reads as MISSED. Measure under every feature.
+additional_cargo_args = ["--all-features"]

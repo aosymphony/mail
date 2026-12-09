@@ -2,8 +2,8 @@ target/
 # the build dir may be a symlink to another disk (the target/ rule matches directories only)
 target
 
-# local [patch] overrides (per cut, never committed)
-.cargo/
+# local [patch] overrides (per cut, never committed); .cargo/mutants.toml is tracked
+/.cargo/config.toml
 
 # python bytecode of the generators
 __pycache__/

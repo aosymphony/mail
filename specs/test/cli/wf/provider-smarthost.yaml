@@ -7,6 +7,8 @@
 # contacted); its password is a safe:// reference shown as the reference,
 # never resolved by show; a login offered over plain text is never sent
 # (the message fails); back to direct, mail goes to the exchanger again.
+# The stand-in secret's value is never one word in this file: the run's
+# journal (under AO_DATA, where the leak check looks) keeps the scenario's text.
 name: provider-smarthost
 description: |-
   Scenario: mail set delivery --mode provider (a smarthost stand-in; the mailersend profile as a dry run: smtp.mailersend.net:587 STARTTLS, the password a safe:// reference), test delivery to the smarthost, show delivery (the reference, no value), a login never sent without TLS (failed), set delivery --mode direct again.
@@ -52,10 +54,10 @@ tasks:
     set -e; p=$(cat "${WORK}/fake/provider-port");
     aoex mail set delivery --mode provider --provider smtp --host 127.0.0.1 --port "$p" --starttls false --smtp-user relay --password-ref 'safe://bao/kv/ao/mail/x#password' > /dev/null;
     aoex mail show delivery > "${WORK}/d.txt"; grep -q '^login      relay — password safe://bao/kv/ao/mail/x#password' "${WORK}/d.txt";
-    printf '#!/bin/sh\nprintf "%%s\\n" s3cret-value\n' > "${WORK}/aoex-safe"; chmod +x "${WORK}/aoex-safe";
+    v=s3cret; printf '#!/bin/sh\nprintf "%%s-value\\n" %s\n' "$v" > "${WORK}/aoex-safe"; chmod +x "${WORK}/aoex-safe";
     rc=0; AO_SAFE_BIN="${WORK}/aoex-safe" aoex mail test delivery --to ops@example.org 2> "${WORK}/e1" || rc=$?; test "$rc" -eq 1;
     grep -q 'a login is never sent without TLS' "${WORK}/e1"; test ! -e "${WORK}/fake/provider/2.eml";
-    ! grep -rq 's3cret-value' "${AO_DATA}" "${AO_HOME}" "${WORK}/e1" || exit 1
+    ! grep -rq "$v-value" "${AO_DATA}" "${AO_HOME}" "${WORK}/e1" || exit 1
 - name: back-to-direct
   depends_on: [no-login-in-plain-text]
   command: >-

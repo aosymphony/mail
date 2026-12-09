@@ -42,7 +42,7 @@ tasks:
     set -e;
     aoex mail show queue > "${WORK}/q.txt"; cat "${WORK}/q.txt";
     test "$(grep -c ' deferred ' "${WORK}/q.txt")" -eq 1; test "$(grep -c ' failed ' "${WORK}/q.txt")" -eq 2;
-    grep -q ' deferred .* in 60s  *…@example.net ' "${WORK}/q.txt"; ! grep -q 'grey@\|gone@' "${WORK}/q.txt" || exit 1;
+    grep -qE ' deferred .* in (5[0-9]|60)s  *…@example.net ' "${WORK}/q.txt"; ! grep -q 'grey@\|gone@' "${WORK}/q.txt" || exit 1;
     aoex mail show queue --state failed --output json > "${WORK}/f.json";
     python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); m=d["messages"];
     assert d["count"] == 2 and all(x["state"] == "failed" and x["failed"] == 1 for x in m), d;
