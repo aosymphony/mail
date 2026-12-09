@@ -15,13 +15,14 @@ The gate `check-command-tests` reads the same model; the rules are in [`command-
 |---|---|---|
 | CLI scenarios | `specs/test/cli/scenarios.tab` | 5 cases in 5 scenario files |
 | CLI scenarios, tier single-fake | `specs/test/cli/scenarios.tab` | 5 |
-| unit tests | `#[test]` in the crates' `src/` | 26 |
+| unit tests | `#[test]` in the crates' `src/` | 28 |
 | integration tests | `#[test]` in the crates' `tests/` | 10 |
 
 ### Rust tests per crate
 
 | crate | unit | integration | ignored |
 |---|---|---|---|
+| `aoex-mail` | 2 | 0 | 0 |
 | `mail-core` | 26 | 10 | 0 |
 
 ## 2. The commands and their tests
@@ -91,6 +92,7 @@ A scenario with cases names them; `exit` in the check column means only the exit
 | `show status` | cli | `relay-health-contract` | asserted | mail serve — /health/live, /health/ready, /health in application/health+json (pass |
 | `show status` | unit | `direct-dkim` | asserted | mail set delivery --mode direct with DKIM (dry run, then set |
 | `show status` | unit | `relay-health-contract` | asserted | mail serve — /health/live, /health/ready, /health in application/health+json (pass |
+| `show status` | unit | `aoex-mail` `show_status_running_and_ready_only_when_the_relay_answers` | test | show status running and ready only when the relay answers |
 | `show status` | integration | `direct-dkim` | asserted | mail set delivery --mode direct with DKIM (dry run, then set |
 | `show status` | integration | `relay-health-contract` | asserted | mail serve — /health/live, /health/ready, /health in application/health+json (pass |
 | `show status` | stress | `relay-health-contract` | asserted | mail serve — /health/live, /health/ready, /health in application/health+json (pass |
