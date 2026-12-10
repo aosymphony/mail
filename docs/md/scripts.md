@@ -12,8 +12,8 @@ topic: scripts
 - `scripts/aoex.sh` delegates every verb to the fleet driver: [the entry point](../../../ao/docs/md/scripts.md#the-entry-point).
 
 ```sh
-scripts/aoex.sh mail test cli            # the shell scenario suite
-scripts/aoex.sh mail example provider-mailersend
+aoex sdlc run test --family mail          # the shell scenario suite
+aoex sdlc run example --family mail --name provider-mailersend
 ```
 
 ## The shell forms of the cards
