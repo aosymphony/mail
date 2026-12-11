@@ -6,7 +6,7 @@ name: apply dns
 kind: atomic
 group: execute
 description: |-
-  The records a sender domain lacks (show dns: missing, writable) written through dnsm — `aoex dnsm add record` per record, a dry run unless --dry-run false
+  The records a sender domain lacks (show dns: missing, writable) written through dnsm — `aoex dnsm create record` per record, a dry run unless --dry-run false
 runner: shell
 parameters:
   DOMAIN: {required: true}

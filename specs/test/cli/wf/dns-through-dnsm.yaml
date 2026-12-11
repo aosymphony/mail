@@ -9,7 +9,7 @@
 # then reads both as present from the name server.
 name: dns-through-dnsm
 description: |-
-  Scenario: mail show dns, apply dns (dnsm's dry run, then --dry-run false: aoex dnsm add record against the ClouDNS stand-in — dkim and dmarc added, spf differs and is left with MAIL1011W), show dns present; needs aoex-dnsm.
+  Scenario: mail show dns, apply dns (dnsm's dry run, then --dry-run false: aoex dnsm create record against the ClouDNS stand-in — dkim and dmarc added, spf differs and is left with MAIL1011W), show dns present; needs aoex-dnsm.
 runner: shell
 variables:
   WORK: ''   # the scratch for captures. Required.

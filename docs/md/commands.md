@@ -122,7 +122,7 @@ aoex mail drop message --id ID [--dry-run true|false] [--output …]
 aoex mail apply dns --domain D [--zone Z] [--changes-approval ID] [--dry-run true|false] [--output …]
 ```
 
-- Per missing writable record (dkim, spf, dmarc): `aoex dnsm add record --zone Z --name <name>. --type TXT --value V`, as dnsm's dry run unless `--dry-run false`.
+- Per missing writable record (dkim, spf, dmarc): `aoex dnsm create record --zone Z --name <name>. --type TXT --value V`, as dnsm's dry run unless `--dry-run false`.
 - `--zone` defaults to the domain; `--changes-approval` is passed to dnsm for a production zone.
 - A record that differs is not written (MAIL1011W): a person decides; provider-dkim and ptr are by hand.
 - `AO_MAIL_DNSM_AOEX` names the program (default `aoex`).

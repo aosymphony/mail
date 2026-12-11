@@ -2,11 +2,11 @@
 .el .ds Aq '
 .TH aoex-mail-apply-dns 1  "aoex-mail-apply-dns " 
 .SH NAME
-aoex\-mail\-apply\-dns \- The records a sender domain lacks (show dns: missing, writable) written through dnsm — `aoex dnsm add record` per record, a dry run unless \-\-dry\-run false
+aoex\-mail\-apply\-dns \- The records a sender domain lacks (show dns: missing, writable) written through dnsm — `aoex dnsm create record` per record, a dry run unless \-\-dry\-run false
 .SH SYNOPSIS
 \fBaoex\-mail\-apply\-dns\fR <\fB\-\-domain\fR> [\fB\-\-zone\fR] [\fB\-\-changes\-approval\fR] [\fB\-\-dry\-run\fR] [\fB\-\-output\fR] [\fB\-h\fR|\fB\-\-help\fR] 
 .SH DESCRIPTION
-The records a sender domain lacks (show dns: missing, writable) written through dnsm — `aoex dnsm add record` per record, a dry run unless \-\-dry\-run false.
+The records a sender domain lacks (show dns: missing, writable) written through dnsm — `aoex dnsm create record` per record, a dry run unless \-\-dry\-run false.
 .PP
 A record that differs (an SPF record with another value) is not written beside it: replace it through dnsm by hand. dnsm\*(Aqs own rules hold (its provider, four eyes for a production zone: \-\-changes\-approval). Exit 0; 1 a record dnsm did not write; 3 refused.
 .SH OPTIONS

@@ -353,13 +353,13 @@ pub fn apply_dns(env: &Env, domain: &str, zone: &str, approval: &str, dry_run: b
             "differs" => {
                 eprintln!(
                     "{}",
-                    msg(1011, &[("name", &r.name), ("what", "publishes another value — replace it through dnsm (`aoex dnsm remove record`, then `aoex dnsm add record`); not written beside it")])
+                    msg(1011, &[("name", &r.name), ("what", "publishes another value — replace it through dnsm (`aoex dnsm delete record`, then `aoex dnsm create record`); not written beside it")])
                 );
                 done.push(row("differs: not written", ""));
             }
             _ => {
                 let mut cmd = std::process::Command::new(&aoex);
-                cmd.args(["dnsm", "add", "record", "--zone", &zone, "--name", &format!("{}.", r.name), "--type", "TXT", "--value", &r.value, "--dry-run", if dry_run { "true" } else { "false" }]);
+                cmd.args(["dnsm", "create", "record", "--zone", &zone, "--name", &format!("{}.", r.name), "--type", "TXT", "--value", &r.value, "--dry-run", if dry_run { "true" } else { "false" }]);
                 if !approval.is_empty() {
                     cmd.args(["--changes-approval", approval]);
                 }

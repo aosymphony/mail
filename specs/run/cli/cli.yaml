@@ -23,11 +23,11 @@ commands:
       dns:
         about: |-
           The records a sender domain lacks (show dns: missing, writable)
-          written through dnsm — `aoex dnsm add record` per record, a
+          written through dnsm — `aoex dnsm create record` per record, a
           dry run unless --dry-run false
         about_long: |-
           The records a sender domain lacks (show dns: missing, writable)
-          written through dnsm — `aoex dnsm add record` per record, a
+          written through dnsm — `aoex dnsm create record` per record, a
           dry run unless --dry-run false.
 
           A record that differs (an SPF record with another value) is not
@@ -410,7 +410,7 @@ commands:
           apply dns:
             about: |-
               The records a sender domain lacks (show dns: missing, writable)
-              written through dnsm — `aoex dnsm add record` per record, a
+              written through dnsm — `aoex dnsm create record` per record, a
               dry run unless --dry-run false
             parameters:
             - domain

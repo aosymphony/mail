@@ -71,7 +71,7 @@ topic: design
 | ptr | the node's address | `mail.smtp.helo` | by hand (the hoster) |
 
 - `show dns` asks the resolver what is published and says present, missing or differs.
-- `apply dns` runs `aoex dnsm add record` per missing record, as dnsm's dry run unless `--dry-run false`; a production zone needs dnsm's four eyes (`--changes-approval`).
+- `apply dns` runs `aoex dnsm create record` per missing record, as dnsm's dry run unless `--dry-run false`; a production zone needs dnsm's four eyes (`--changes-approval`).
 
 ## What is never written down
 

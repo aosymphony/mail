@@ -333,7 +333,7 @@ enum DropCmd {
 
 #[derive(Subcommand)]
 enum ApplyCmd {
-    /// The records a sender domain lacks (show dns: missing, writable) written through dnsm — `aoex dnsm add record` per record, a dry run unless --dry-run false.
+    /// The records a sender domain lacks (show dns: missing, writable) written through dnsm — `aoex dnsm create record` per record, a dry run unless --dry-run false.
     ///
     /// A record that differs (an SPF record with another value) is not
     /// written beside it: replace it through dnsm by hand. dnsm's own rules

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # apply dns.sh — standalone shell form of ../../../specs/run/wf/atomic/apply.dns.yaml.
 # The records a sender domain lacks (show dns: missing, writable)
-# written through dnsm — `aoex dnsm add record` per record, a dry run
-# unless --dry-run false
+# written through dnsm — `aoex dnsm create record` per record, a dry
+# run unless --dry-run false
 # 1 step(s).
 # Required (export as environment variables): DOMAIN
 # Optional (--flag, or environment variable): --workflow, --workload,

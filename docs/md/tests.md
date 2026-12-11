@@ -35,9 +35,9 @@ A scenario with cases names them; `exit` in the check column means only the exit
 
 | command | kind | test | check | what it proves |
 |---|---|---|---|---|
-| `apply dns` | cli | `dns-through-dnsm` | asserted | mail show dns, apply dns (dnsm's dry run, then --dry-run false: aoex dnsm add record against the ClouDNS stand-in — dkim and dmarc added, spf differs and is left with MAIL1011W), show dns present |
-| `apply dns` | unit | `dns-through-dnsm` | asserted | mail show dns, apply dns (dnsm's dry run, then --dry-run false: aoex dnsm add record against the ClouDNS stand-in — dkim and dmarc added, spf differs and is left with MAIL1011W), show dns present |
-| `apply dns` | integration | `dns-through-dnsm` | asserted | mail show dns, apply dns (dnsm's dry run, then --dry-run false: aoex dnsm add record against the ClouDNS stand-in — dkim and dmarc added, spf differs and is left with MAIL1011W), show dns present |
+| `apply dns` | cli | `dns-through-dnsm` | asserted | mail show dns, apply dns (dnsm's dry run, then --dry-run false: aoex dnsm create record against the ClouDNS stand-in — dkim and dmarc added, spf differs and is left with MAIL1011W), show dns present |
+| `apply dns` | unit | `dns-through-dnsm` | asserted | mail show dns, apply dns (dnsm's dry run, then --dry-run false: aoex dnsm create record against the ClouDNS stand-in — dkim and dmarc added, spf differs and is left with MAIL1011W), show dns present |
+| `apply dns` | integration | `dns-through-dnsm` | asserted | mail show dns, apply dns (dnsm's dry run, then --dry-run false: aoex dnsm create record against the ClouDNS stand-in — dkim and dmarc added, spf differs and is left with MAIL1011W), show dns present |
 | `drop message` | cli | `queue-retry-drop` | asserted | mail test delivery deferred (451) and failed (550, null MX) — exit 1 with MAIL1007E |
 | `drop message` | unit | `queue-retry-drop` | asserted | mail test delivery deferred (451) and failed (550, null MX) — exit 1 with MAIL1007E |
 | `drop message` | integration | `queue-retry-drop` | asserted | mail test delivery deferred (451) and failed (550, null MX) — exit 1 with MAIL1007E |
@@ -50,17 +50,17 @@ A scenario with cases names them; `exit` in the check column means only the exit
 | `serve` | integration | `relay-health-contract` | asserted | mail serve — /health/live, /health/ready, /health in application/health+json (pass |
 | `serve` | stress | `relay-health-contract` | asserted | mail serve — /health/live, /health/ready, /health in application/health+json (pass |
 | `set delivery` | cli | `direct-dkim` | asserted | mail set delivery --mode direct with DKIM (dry run, then set |
-| `set delivery` | cli | `dns-through-dnsm` | exit | mail show dns, apply dns (dnsm's dry run, then --dry-run false: aoex dnsm add record against the ClouDNS stand-in — dkim and dmarc added, spf differs and is left with MAIL1011W), show dns present |
+| `set delivery` | cli | `dns-through-dnsm` | exit | mail show dns, apply dns (dnsm's dry run, then --dry-run false: aoex dnsm create record against the ClouDNS stand-in — dkim and dmarc added, spf differs and is left with MAIL1011W), show dns present |
 | `set delivery` | cli | `provider-smarthost` | asserted | mail set delivery --mode provider (a smarthost stand-in |
 | `set delivery` | cli | `queue-retry-drop` | exit | mail test delivery deferred (451) and failed (550, null MX) — exit 1 with MAIL1007E |
 | `set delivery` | cli | `relay-health-contract` | exit | mail serve — /health/live, /health/ready, /health in application/health+json (pass |
 | `set delivery` | unit | `direct-dkim` | asserted | mail set delivery --mode direct with DKIM (dry run, then set |
-| `set delivery` | unit | `dns-through-dnsm` | exit | mail show dns, apply dns (dnsm's dry run, then --dry-run false: aoex dnsm add record against the ClouDNS stand-in — dkim and dmarc added, spf differs and is left with MAIL1011W), show dns present |
+| `set delivery` | unit | `dns-through-dnsm` | exit | mail show dns, apply dns (dnsm's dry run, then --dry-run false: aoex dnsm create record against the ClouDNS stand-in — dkim and dmarc added, spf differs and is left with MAIL1011W), show dns present |
 | `set delivery` | unit | `provider-smarthost` | asserted | mail set delivery --mode provider (a smarthost stand-in |
 | `set delivery` | unit | `queue-retry-drop` | exit | mail test delivery deferred (451) and failed (550, null MX) — exit 1 with MAIL1007E |
 | `set delivery` | unit | `relay-health-contract` | exit | mail serve — /health/live, /health/ready, /health in application/health+json (pass |
 | `set delivery` | integration | `direct-dkim` | asserted | mail set delivery --mode direct with DKIM (dry run, then set |
-| `set delivery` | integration | `dns-through-dnsm` | exit | mail show dns, apply dns (dnsm's dry run, then --dry-run false: aoex dnsm add record against the ClouDNS stand-in — dkim and dmarc added, spf differs and is left with MAIL1011W), show dns present |
+| `set delivery` | integration | `dns-through-dnsm` | exit | mail show dns, apply dns (dnsm's dry run, then --dry-run false: aoex dnsm create record against the ClouDNS stand-in — dkim and dmarc added, spf differs and is left with MAIL1011W), show dns present |
 | `set delivery` | integration | `provider-smarthost` | asserted | mail set delivery --mode provider (a smarthost stand-in |
 | `set delivery` | integration | `queue-retry-drop` | exit | mail test delivery deferred (451) and failed (550, null MX) — exit 1 with MAIL1007E |
 | `set delivery` | integration | `relay-health-contract` | exit | mail serve — /health/live, /health/ready, /health in application/health+json (pass |
@@ -73,11 +73,11 @@ A scenario with cases names them; `exit` in the check column means only the exit
 | `show delivery` | integration | `direct-dkim` | asserted | mail set delivery --mode direct with DKIM (dry run, then set |
 | `show delivery` | integration | `provider-smarthost` | asserted | mail set delivery --mode provider (a smarthost stand-in |
 | `show dns` | cli | `direct-dkim` | asserted | mail set delivery --mode direct with DKIM (dry run, then set |
-| `show dns` | cli | `dns-through-dnsm` | asserted | mail show dns, apply dns (dnsm's dry run, then --dry-run false: aoex dnsm add record against the ClouDNS stand-in — dkim and dmarc added, spf differs and is left with MAIL1011W), show dns present |
+| `show dns` | cli | `dns-through-dnsm` | asserted | mail show dns, apply dns (dnsm's dry run, then --dry-run false: aoex dnsm create record against the ClouDNS stand-in — dkim and dmarc added, spf differs and is left with MAIL1011W), show dns present |
 | `show dns` | unit | `direct-dkim` | asserted | mail set delivery --mode direct with DKIM (dry run, then set |
-| `show dns` | unit | `dns-through-dnsm` | asserted | mail show dns, apply dns (dnsm's dry run, then --dry-run false: aoex dnsm add record against the ClouDNS stand-in — dkim and dmarc added, spf differs and is left with MAIL1011W), show dns present |
+| `show dns` | unit | `dns-through-dnsm` | asserted | mail show dns, apply dns (dnsm's dry run, then --dry-run false: aoex dnsm create record against the ClouDNS stand-in — dkim and dmarc added, spf differs and is left with MAIL1011W), show dns present |
 | `show dns` | integration | `direct-dkim` | asserted | mail set delivery --mode direct with DKIM (dry run, then set |
-| `show dns` | integration | `dns-through-dnsm` | asserted | mail show dns, apply dns (dnsm's dry run, then --dry-run false: aoex dnsm add record against the ClouDNS stand-in — dkim and dmarc added, spf differs and is left with MAIL1011W), show dns present |
+| `show dns` | integration | `dns-through-dnsm` | asserted | mail show dns, apply dns (dnsm's dry run, then --dry-run false: aoex dnsm create record against the ClouDNS stand-in — dkim and dmarc added, spf differs and is left with MAIL1011W), show dns present |
 | `show queue` | cli | `direct-dkim` | asserted | mail set delivery --mode direct with DKIM (dry run, then set |
 | `show queue` | cli | `queue-retry-drop` | asserted | mail test delivery deferred (451) and failed (550, null MX) — exit 1 with MAIL1007E |
 | `show queue` | cli | `relay-health-contract` | asserted | mail serve — /health/live, /health/ready, /health in application/health+json (pass |

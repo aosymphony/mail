@@ -75,7 +75,7 @@ pub fn needed(domain: &str, d: &Delivery, s: &Settings, dkim_record: Option<Stri
                 rtype: "TXT/CNAME".into(),
                 value: String::new(),
                 writable: false,
-                why: "the provider's DKIM record(s) and return path: copied from its dashboard (the runbook mail-relay.md), written with `aoex dnsm add record`".into(),
+                why: "the provider's DKIM record(s) and return path: copied from its dashboard (the runbook mail-relay.md), written with `aoex dnsm create record`".into(),
                 state: "unknown".into(),
                 published: Vec::new(),
             });
