@@ -18,7 +18,7 @@ mail-core    = { workspace = true }
 fndn-prim    = { workspace = true }
 command-spec = { workspace = true }
 # the message catalogue's one parse and render (msgh_lib::Catalog)
-msgh-lib     = { git = "https://github.com/aosymphony/msgh.git", tag = "v1.1.52" }
+msgh-lib     = { git = "https://github.com/aosymphony/msgh.git", tag = "v1.1.54" }
 clap         = { workspace = true }
 clap_mangen  = { workspace = true }
 serde        = { workspace = true }
@@ -30,4 +30,4 @@ tempfile = { workspace = true }
 
 [build-dependencies]
 # build.rs: the release it was built from (command_spec::release::stamp)
-command-spec = { git = "https://github.com/aosymphony/clap.git", tag = "v1.1.52" }
+command-spec = { git = "https://github.com/aosymphony/clap.git", tag = "v1.1.54" }
