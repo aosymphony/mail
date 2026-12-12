@@ -8,7 +8,7 @@ aoex\-mail\-test\-delivery \- A test mail through the delivery now: queued, deli
 .SH DESCRIPTION
 A test mail through the delivery now: queued, delivered at once, the outcome said (delivered, deferred with the reason, failed).
 .PP
-The mail says it is AO\*(Aqs test. It goes through the same path as every message (DKIM, TLS, the provider\*(Aqs login); \-\-via relay submits it to the running relay\*(Aqs listener as every sender does, and waits for the relay\*(Aqs outcome. A deferred one stays in the queue for the relay (`drop message` takes it out). Audited by domain. Exit 0 delivered; 1 deferred, failed, or no outcome in time; 3 refused (the address, the relay not taking it).
+The mail says it is AO\*(Aqs test. It goes through the same path as every message (DKIM, TLS, the provider\*(Aqs login); \-\-via relay submits it to the running relay\*(Aqs listener as every sender does, and waits for the relay\*(Aqs outcome. A deferred one stays in the queue for the relay (`delete message` takes it out). Audited by domain. Exit 0 delivered; 1 deferred, failed, or no outcome in time; 3 refused (the address, the relay not taking it).
 .SH OPTIONS
 .TP
 \fB\-\-to\fR \fI<TO>\fR

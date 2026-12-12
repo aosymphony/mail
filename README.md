@@ -19,7 +19,7 @@
 | Crate | What it holds |
 |---|---|
 | `mail-core` | the submission listener, the queue, the delivery worker, the SMTP client (STARTTLS, implicit TLS, AUTH), the MX lookup, DKIM, the settings and the delivery file, the audit, the health checks, the DNS records a domain needs; `testkit`: an SMTP sink |
-| `aoex-mail` | `aoex mail set \| show \| test delivery`, `show queue \| dns \| status`, `retry \| drop message`, `apply dns`, `serve` |
+| `aoex-mail` | `aoex mail set \| show \| test delivery`, `show queue \| dns \| status`, `retry \| delete message`, `apply dns`, `serve` |
 
 > **substrate · platform** · kind service · surfaces: CLI (`aoex mail`), GUI (Estate › Mail), daemon (`ao-mail.service`)
 
@@ -33,8 +33,8 @@ aoex mail show dns --domain aomation.net
 aoex mail apply dns --domain aomation.net
 aoex mail test delivery --to info@aomation.de --via relay
 aoex mail show queue --state failed
-aoex mail retry message --id 20261208140102-1a2b3c4d
-aoex mail drop message --id 20261208140102-1a2b3c4d --dry-run false
+aoex mail rerun message --id 20261208140102-1a2b3c4d
+aoex mail delete message --id 20261208140102-1a2b3c4d --dry-run false
 aoex mail show status
 ```
 

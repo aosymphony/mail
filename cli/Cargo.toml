@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 readme.workspace = true
-description = "aoex mail — AO's local mail relay: set | show | test delivery, show queue | dns | status, retry | drop message, serve"
+description = "aoex mail — AO's local mail relay: set | show | test delivery, show queue | dns | status, retry | delete message, serve"
 publish = false
 
 [[bin]]

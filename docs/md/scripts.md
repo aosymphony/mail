@@ -23,7 +23,7 @@ aoex sdlc run example --family mail --name provider-mailersend
 | Script | Card |
 |---|---|
 | `set.delivery.sh` · `show.delivery.sh` · `test.delivery.sh` | the delivery set, shown, tested |
-| `show.queue.sh` · `retry.message.sh` · `drop.message.sh` | the queue |
+| `show.queue.sh` · `rerun.message.sh` · `delete.message.sh` | the queue |
 | `show.dns.sh` · `apply.dns.sh` | the sender domain's records |
 | `show.status.sh` · `serve.sh` | the relay |
 | `set.policy.sh` · `get.policy.sh` | the parameter policies |

@@ -1,0 +1,32 @@
+# AO workflow — scenario: the-old-names-are-aliases
+#
+# THE RENAMED COMMANDS' OLD NAMES (docs/md/commands.md: a renamed command keeps
+# its old name for one release as an alias): every old name of mail is asked
+# with --help — nothing is changed — and answers as the command of today, after
+# one line on stderr that names it. Written by op/ao
+# scripts/build/rename-command.py from the family's RENAMED_COMMANDS; it goes
+# with the aliases.
+name: the-old-names-are-aliases
+description: |-
+  Scenario: every renamed command of mail still answers its old name — the call runs as the new command after one line on stderr that names it
+runner: shell
+variables:
+  WORK: ''   # the scratch for captures. Required.
+sandbox:
+  env:
+    WORK: $CASE_TMP/work
+    AO_HOME: $CASE_TMP/appl
+    AO_DATA: $CASE_TMP/data
+    HOME: $CASE_TMP/user
+tier: single
+audience: quick
+kinds: [cli]
+tasks:
+- name: the-old-names-are-aliases
+  command: >-
+    set -e; mkdir -p "${WORK}" "${HOME}";
+    rc=0; aoex mail drop message --help > "${WORK}/1.out" 2> "${WORK}/1.err" || rc=$?; test "$rc" -eq 0;
+    grep -q '^mail: `drop message` is `aoex mail delete message` now — the old name is an alias for this release only$' "${WORK}/1.err"; test -s "${WORK}/1.out";
+    rc=0; aoex mail retry message --help > "${WORK}/2.out" 2> "${WORK}/2.err" || rc=$?; test "$rc" -eq 0;
+    grep -q '^mail: `retry message` is `aoex mail rerun message` now — the old name is an alias for this release only$' "${WORK}/2.err"; test -s "${WORK}/2.out";
+    true

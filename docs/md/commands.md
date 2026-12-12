@@ -32,14 +32,14 @@ The rule and the table: ao `docs/md/commands.md`, "The command groups".
 | Object | Commands |
 |---|---|
 | dns (1) | `apply dns` |
-| message (1) | `retry message` |
+| message (1) | `rerun message` |
 | commands (1) | `serve` |
 
 ### Make & delete (1) — AO makes something new, or deletes it
 
 | Object | Commands |
 |---|---|
-| message (1) | `drop message` |
+| message (1) | `delete message` |
 
 ### Change (1) — change something that exists
 
@@ -76,7 +76,7 @@ The rule and the table: ao `docs/md/commands.md`, "The command groups".
 
 - Every command is **atomic**: one compiled command, one generated card in `specs/run/wf/atomic/`.
 - `show` changes nothing; `test delivery` sends one mail (it is the probe of the delivery path).
-- `set delivery` and `drop message` are dry runs when `--dry-run` is given (`drop message` unless `--dry-run false`); `apply dns` is dnsm's dry run unless `--dry-run false`.
+- `set delivery` and `delete message` are dry runs when `--dry-run` is given (`delete message` unless `--dry-run false`); `apply dns` is dnsm's dry run unless `--dry-run false`.
 - Every command takes `--output text | json | yaml` where it prints a result (default text).
 - Exit: 0 · 1 not delivered, the relay not ready · 2 usage · 3 refused (an argument, the delivery file, a message not there, the relay refusing).
 - Every change is a line of the audit `$AO_DATA/mail/audit.jsonl` (domains and counts only).
@@ -149,18 +149,18 @@ aoex mail test delivery --to ADDR [--from ADDR] [--via now|relay] [--wait-for SE
 - A deferred test mail stays in the queue for the relay.
 - `--probe-port-25 true` first probes outbound port 25 (an exchanger of `mail.direct.probe-domain`: connect, EHLO, QUIT — never a message), says MAIL1016I or MAIL1017W and stores the result for `show status`; false (the default) = no probe.
 
-## retry message
+## rerun message
 
 ```sh
-aoex mail retry message --id ID [--output …]
+aoex mail rerun message --id ID [--output …]
 ```
 
 - A deferred message's next attempt becomes now; a failed one goes back to the queue with its failed recipients waiting again.
 
-## drop message
+## delete message
 
 ```sh
-aoex mail drop message --id ID [--dry-run true|false] [--output …]
+aoex mail delete message --id ID [--dry-run true|false] [--output …]
 ```
 
 - A dry run unless `--dry-run false`; the message and its envelope are removed from the queue or the failed messages.

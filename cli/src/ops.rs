@@ -606,7 +606,7 @@ pub fn drop_message(env: &Env, id: &str, dry_run: bool) -> Result<ExitCode, Fail
             "{}",
             msg(
                 8120,
-                &[("command", "drop message"), ("summary", &format!("message {id} ({}, {} attempt(s), to {doms}, {} bytes) would be removed with its body", q.state.word(), q.attempts, q.size))]
+                &[("command", "delete message"), ("summary", &format!("message {id} ({}, {} attempt(s), to {doms}, {} bytes) would be removed with its body", q.state.word(), q.attempts, q.size))]
             )
         );
         return Ok(ExitCode::SUCCESS);

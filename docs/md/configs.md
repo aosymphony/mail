@@ -14,7 +14,7 @@ topic: configs
 | `$AO_HOME/config/mail/mail.yaml` | the delivery: mode, smarthost, password reference, TLS, rate, DKIM signer (0640) | `aoex mail set delivery` |
 | `$AO_HOME/config/mail/mail.env` | the settings (below) | `aoex cfgs set kv` |
 | `$AO_DATA/mail/queue/<id>.eml` · `<id>.json` | a waiting message and its envelope (0600) | the relay |
-| `$AO_DATA/mail/failed/<id>.eml` · `<id>.json` | a failed message, kept for `retry message` or `drop message` | the relay |
+| `$AO_DATA/mail/failed/<id>.eml` · `<id>.json` | a failed message, kept for `rerun message` or `delete message` | the relay |
 | OpenBao `safe://bao/kv/ao/mail/dkim/<domain>/<selector>#private_key` | the DKIM private key (the default store) | `aoex mail set delivery` (through `aoex-safe set secret`) |
 | `$AO_DATA/mail/dkim/<domain>.<selector>.pem` | the DKIM private key's fallback (0600), only while safe is unavailable | `aoex mail set delivery` |
 | `$AO_DATA/mail/audit.jsonl` | the audit (0600, hash-chained): ids, domains, counts, outcomes | the relay and the commands |

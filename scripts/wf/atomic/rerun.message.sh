@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# retry message.sh — standalone shell form of ../../../specs/run/wf/atomic/retry.message.yaml.
+# rerun message.sh — standalone shell form of ../../../specs/run/wf/atomic/rerun.message.yaml.
 # A deferred or failed message tried again now (a failed one back in
 # the queue, its expiry counted from now)
 # 1 step(s).
@@ -31,6 +31,6 @@ done
 log() { printf '[%s] %s\n' "$(date -u +%FT%TZ)" "$*" >&2; }
 
 log "Step 1/1: message"
-${TIME_LIMIT:+timeout ${TIME_LIMIT}} aoex mail retry message --id "${ID}"
+${TIME_LIMIT:+timeout ${TIME_LIMIT}} aoex mail rerun message --id "${ID}"
 
-log "retry message complete."
+log "rerun message complete."

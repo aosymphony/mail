@@ -13,16 +13,17 @@ The gate `check-command-tests` reads the same model; the rules are in [`command-
 
 | suite | where | tests |
 |---|---|---|
-| CLI scenarios | `specs/test/cli/scenarios.tab` | 5 cases in 5 scenario files |
+| CLI scenarios | `specs/test/cli/scenarios.tab` | 6 cases in 6 scenario files |
+| CLI scenarios, tier single | `specs/test/cli/scenarios.tab` | 1 |
 | CLI scenarios, tier single-fake | `specs/test/cli/scenarios.tab` | 5 |
-| unit tests | `#[test]` in the crates' `src/` | 28 |
+| unit tests | `#[test]` in the crates' `src/` | 29 |
 | integration tests | `#[test]` in the crates' `tests/` | 10 |
 
 ### Rust tests per crate
 
 | crate | unit | integration | ignored |
 |---|---|---|---|
-| `aoex-mail` | 2 | 0 | 0 |
+| `aoex-mail` | 3 | 0 | 0 |
 | `mail-core` | 26 | 10 | 0 |
 
 ## 2. The commands and their tests
@@ -38,13 +39,15 @@ A scenario with cases names them; `exit` in the check column means only the exit
 | `apply dns` | cli | `dns-through-dnsm` | asserted | mail show dns, apply dns (dnsm's dry run, then --dry-run false: aoex dnsm create record against the ClouDNS stand-in — dkim and dmarc added, spf differs and is left with MAIL1011W), show dns present |
 | `apply dns` | unit | `dns-through-dnsm` | asserted | mail show dns, apply dns (dnsm's dry run, then --dry-run false: aoex dnsm create record against the ClouDNS stand-in — dkim and dmarc added, spf differs and is left with MAIL1011W), show dns present |
 | `apply dns` | integration | `dns-through-dnsm` | asserted | mail show dns, apply dns (dnsm's dry run, then --dry-run false: aoex dnsm create record against the ClouDNS stand-in — dkim and dmarc added, spf differs and is left with MAIL1011W), show dns present |
-| `drop message` | cli | `queue-retry-drop` | asserted | mail test delivery deferred (451) and failed (550, null MX) — exit 1 with MAIL1007E |
-| `drop message` | unit | `queue-retry-drop` | asserted | mail test delivery deferred (451) and failed (550, null MX) — exit 1 with MAIL1007E |
-| `drop message` | integration | `queue-retry-drop` | asserted | mail test delivery deferred (451) and failed (550, null MX) — exit 1 with MAIL1007E |
-| `get policy` | — | — | — | excluded by the test plan |
-| `retry message` | cli | `queue-retry-drop` | asserted | mail test delivery deferred (451) and failed (550, null MX) — exit 1 with MAIL1007E |
-| `retry message` | unit | `queue-retry-drop` | asserted | mail test delivery deferred (451) and failed (550, null MX) — exit 1 with MAIL1007E |
-| `retry message` | integration | `queue-retry-drop` | asserted | mail test delivery deferred (451) and failed (550, null MX) — exit 1 with MAIL1007E |
+| `delete message` | cli | `queue-retry-drop` | asserted | mail test delivery deferred (451) and failed (550, null MX) — exit 1 with MAIL1007E |
+| `delete message` | cli | `the-old-names-are-aliases` | asserted | every renamed command of mail still answers its old name — the call runs as the new command after one line on stderr that names it |
+| `delete message` | unit | `queue-retry-drop` | asserted | mail test delivery deferred (451) and failed (550, null MX) — exit 1 with MAIL1007E |
+| `delete message` | integration | `queue-retry-drop` | asserted | mail test delivery deferred (451) and failed (550, null MX) — exit 1 with MAIL1007E |
+| `get policy` | unit | `aoex-mail` `a_renamed_commands_old_name_runs_as_the_new_one` | test | a renamed commands old name runs as the new one |
+| `rerun message` | cli | `queue-retry-drop` | asserted | mail test delivery deferred (451) and failed (550, null MX) — exit 1 with MAIL1007E |
+| `rerun message` | cli | `the-old-names-are-aliases` | asserted | every renamed command of mail still answers its old name — the call runs as the new command after one line on stderr that names it |
+| `rerun message` | unit | `queue-retry-drop` | asserted | mail test delivery deferred (451) and failed (550, null MX) — exit 1 with MAIL1007E |
+| `rerun message` | integration | `queue-retry-drop` | asserted | mail test delivery deferred (451) and failed (550, null MX) — exit 1 with MAIL1007E |
 | `serve` | cli | `relay-health-contract` | asserted | mail serve — /health/live, /health/ready, /health in application/health+json (pass |
 | `serve` | unit | `relay-health-contract` | asserted | mail serve — /health/live, /health/ready, /health in application/health+json (pass |
 | `serve` | integration | `relay-health-contract` | asserted | mail serve — /health/live, /health/ready, /health in application/health+json (pass |

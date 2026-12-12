@@ -9,7 +9,7 @@
 # a message not there is refused.
 name: queue-retry-drop
 description: |-
-  Scenario: mail test delivery deferred (451) and failed (550, null MX) — exit 1 with MAIL1007E; show queue (deferred with next attempt, failed with redacted reason; --state, json); retry message; drop message (dry run, then removed); refusal MAIL1005E for a message not there.
+  Scenario: mail test delivery deferred (451) and failed (550, null MX) — exit 1 with MAIL1007E; show queue (deferred with next attempt, failed with redacted reason; --state, json); rerun message; delete message (dry run, then removed); refusal MAIL1005E for a message not there.
 runner: shell
 variables:
   WORK: ''   # the scratch for captures. Required.
@@ -52,13 +52,13 @@ tasks:
   depends_on: [show-queue]
   command: >-
     set -e; id=$(cat "${WORK}/deferred-id");
-    aoex mail retry message --id "$id" > "${WORK}/r.txt"; grep -q "^MAIL1006I message $id: deferred → tried again" "${WORK}/r.txt";
+    aoex mail rerun message --id "$id" > "${WORK}/r.txt"; grep -q "^MAIL1006I message $id: deferred → tried again" "${WORK}/r.txt";
     aoex mail show queue --state deferred > "${WORK}/q2.txt"; grep -q "^$id .* now " "${WORK}/q2.txt";
-    aoex mail drop message --id "$id" > "${WORK}/d1.txt"; grep -q '^MAIL8120I DRY RUN: nothing changed — drop message' "${WORK}/d1.txt"; test -e "${AO_DATA}/mail/queue/$id.eml";
-    aoex mail drop message --id "$id" --dry-run false > "${WORK}/d2.txt"; grep -q "^MAIL1006I message $id: dropped" "${WORK}/d2.txt";
+    aoex mail delete message --id "$id" > "${WORK}/d1.txt"; grep -q '^MAIL8120I DRY RUN: nothing changed — delete message' "${WORK}/d1.txt"; test -e "${AO_DATA}/mail/queue/$id.eml";
+    aoex mail delete message --id "$id" --dry-run false > "${WORK}/d2.txt"; grep -q "^MAIL1006I message $id: dropped" "${WORK}/d2.txt";
     test ! -e "${AO_DATA}/mail/queue/$id.eml"; test ! -e "${AO_DATA}/mail/queue/$id.json";
-    rc=0; aoex mail drop message --id "$id" --dry-run false 2> "${WORK}/e4" || rc=$?; test "$rc" -eq 3; grep -q "^MAIL1005E message $id: no such message" "${WORK}/e4";
-    rc=0; aoex mail retry message --id ../../etc 2> "${WORK}/e5" || rc=$?; test "$rc" -eq 3;
+    rc=0; aoex mail delete message --id "$id" --dry-run false 2> "${WORK}/e4" || rc=$?; test "$rc" -eq 3; grep -q "^MAIL1005E message $id: no such message" "${WORK}/e4";
+    rc=0; aoex mail rerun message --id ../../etc 2> "${WORK}/e5" || rc=$?; test "$rc" -eq 3;
     grep -q '"action":"dropped"' "${AO_DATA}/mail/audit.jsonl"; grep -q '"action":"retry"' "${AO_DATA}/mail/audit.jsonl"
 - name: stop-the-fake-estate
   depends_on: [retry-and-drop]

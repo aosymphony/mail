@@ -1,10 +1,10 @@
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
-.TH aoex-mail-retry-message 1  "aoex-mail-retry-message " 
+.TH aoex-mail-rerun-message 1  "aoex-mail-rerun-message " 
 .SH NAME
-aoex\-mail\-retry\-message \- A deferred or failed message tried again now (a failed one back in the queue, its expiry counted from now)
+aoex\-mail\-rerun\-message \- A deferred or failed message tried again now (a failed one back in the queue, its expiry counted from now)
 .SH SYNOPSIS
-\fBaoex\-mail\-retry\-message\fR <\fB\-\-id\fR> [\fB\-h\fR|\fB\-\-help\fR] 
+\fBaoex\-mail\-rerun\-message\fR <\fB\-\-id\fR> [\fB\-h\fR|\fB\-\-help\fR] 
 .SH DESCRIPTION
 A deferred or failed message tried again now (a failed one back in the queue, its expiry counted from now).
 .PP
@@ -18,4 +18,4 @@ The message\*(Aqs id (`show queue`)
 Print help (see a summary with \*(Aq\-h\*(Aq)
 .SH EXTRA
 Examples:
-  aoex mail retry message \-\-id 20261208140000\-1a2b3c4d
+  aoex mail rerun message \-\-id 20261208140000\-1a2b3c4d

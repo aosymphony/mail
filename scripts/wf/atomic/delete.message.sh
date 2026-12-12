@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# drop message.sh — standalone shell form of ../../../specs/run/wf/atomic/drop.message.yaml.
+# delete message.sh — standalone shell form of ../../../specs/run/wf/atomic/delete.message.yaml.
 # A message taken out of the queue for good, its body with it (a dry
 # run unless --dry-run false)
 # 1 step(s).
@@ -33,6 +33,6 @@ done
 log() { printf '[%s] %s\n' "$(date -u +%FT%TZ)" "$*" >&2; }
 
 log "Step 1/1: message"
-${TIME_LIMIT:+timeout ${TIME_LIMIT}} aoex mail drop message --id "${ID}" --dry-run "${DRY_RUN}"
+${TIME_LIMIT:+timeout ${TIME_LIMIT}} aoex mail delete message --id "${ID}" --dry-run "${DRY_RUN}"
 
-log "drop message complete."
+log "delete message complete."

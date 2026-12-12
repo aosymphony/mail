@@ -333,7 +333,7 @@ impl Deliverer {
         }
         let Ok(to) = Addr::parse(&self.settings.bounce_to) else { return };
         let body = format!(
-            "From: AO mail relay <mailer-daemon@{helo}>\r\nTo: {to}\r\nSubject: Undelivered mail {id}\r\nDate: {date}\r\nAuto-Submitted: auto-replied\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nThe relay on {helo} could not deliver message {id}.\r\nSender domain: {from}\r\nRecipient domains: {doms}\r\nAttempts: {n}\r\nReason: {reason}\r\n\r\n`aoex mail show queue --state failed` lists it; `aoex mail retry message --id {id}` tries it again.\r\n",
+            "From: AO mail relay <mailer-daemon@{helo}>\r\nTo: {to}\r\nSubject: Undelivered mail {id}\r\nDate: {date}\r\nAuto-Submitted: auto-replied\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nThe relay on {helo} could not deliver message {id}.\r\nSender domain: {from}\r\nRecipient domains: {doms}\r\nAttempts: {n}\r\nReason: {reason}\r\n\r\n`aoex mail show queue --state failed` lists it; `aoex mail rerun message --id {id}` tries it again.\r\n",
             helo = self.settings.helo,
             to = to.full(),
             id = q.id,

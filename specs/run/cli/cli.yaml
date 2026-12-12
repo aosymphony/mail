@@ -76,9 +76,9 @@ commands:
             - text
             - json
             - yaml
-  drop:
+  delete:
     about: |-
-      Drop: message — a message taken out of the queue (a dry run
+      Delete: message — a message taken out of the queue (a dry run
       unless --dry-run false)
     compiled: true
     commands:
@@ -144,8 +144,8 @@ commands:
             possible_values:
             - 'true'
             - 'false'
-  retry:
-    about: 'Retry: message — a waiting or failed message tried again now'
+  rerun:
+    about: 'Rerun: message — a waiting or failed message tried again now'
     compiled: true
     commands:
       message:
@@ -372,8 +372,8 @@ commands:
             - show dns
             - show status
             - test delivery
-            - retry message
-            - drop message
+            - rerun message
+            - delete message
             - apply dns
             - serve
           name:
@@ -417,13 +417,13 @@ commands:
             - zone
             - changes-approval
             - output
-          drop message:
+          delete message:
             about: |-
               A message taken out of the queue for good, its body with it (a
               dry run unless --dry-run false)
             parameters:
             - id
-          retry message:
+          rerun message:
             about: |-
               A deferred or failed message tried again now (a failed one back
               in the queue, its expiry counted from now)
@@ -634,7 +634,7 @@ commands:
           every message (DKIM, TLS, the provider's login); --via relay
           submits it to the running relay's listener as every sender does,
           and waits for the relay's outcome. A deferred one stays in the
-          queue for the relay (`drop message` takes it out). Audited by
+          queue for the relay (`delete message` takes it out). Audited by
           domain. Exit 0 delivered; 1 deferred, failed, or no outcome in
           time; 3 refused (the address, the relay not taking it).
         parameters:

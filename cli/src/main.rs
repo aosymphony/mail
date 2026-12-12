@@ -5,7 +5,7 @@
 //! - `set delivery` — direct (MX, STARTTLS, DKIM, a rate per domain) or
 //!   provider (a smarthost: MailerSend, any SMTP; the password a safe://
 //!   reference); `show delivery`; `test delivery --to` — a test mail now.
-//! - `show queue`, `retry message`, `drop message` — what waits, again now,
+//! - `show queue`, `rerun message`, `delete message` — what waits, again now,
 //!   away.
 //! - `show dns` — the DKIM, SPF and DMARC records a sender domain needs and
 //!   whether it publishes them; `apply dns` — the missing ones written
@@ -55,15 +55,15 @@ enum Top {
         #[command(subcommand)]
         cmd: TestCmd,
     },
-    /// Retry: message — a waiting or failed message tried again now.
-    Retry {
+    /// Rerun: message — a waiting or failed message tried again now.
+    Rerun {
         #[command(subcommand)]
-        cmd: RetryCmd,
+        cmd: RerunCmd,
     },
-    /// Drop: message — a message taken out of the queue (a dry run unless --dry-run false).
-    Drop {
+    /// Delete: message — a message taken out of the queue (a dry run unless --dry-run false).
+    Delete {
         #[command(subcommand)]
-        cmd: DropCmd,
+        cmd: DeleteCmd,
     },
     /// Apply: dns — the records a sender domain lacks, written through dnsm (a dry run unless --dry-run false).
     Apply {
@@ -267,7 +267,7 @@ enum TestCmd {
     /// every message (DKIM, TLS, the provider's login); --via relay submits
     /// it to the running relay's listener as every sender does, and waits
     /// for the relay's outcome. A deferred one stays in the queue for the
-    /// relay (`drop message` takes it out). Audited by domain. Exit 0
+    /// relay (`delete message` takes it out). Audited by domain. Exit 0
     /// delivered; 1 deferred, failed, or no outcome in time; 3 refused (the
     /// address, the relay not taking it).
     #[command(
@@ -303,12 +303,12 @@ pub(crate) enum ViaArg {
 }
 
 #[derive(Subcommand)]
-enum RetryCmd {
+enum RerunCmd {
     /// A deferred or failed message tried again now (a failed one back in the queue, its expiry counted from now).
     ///
     /// The running relay tries it within its next pass (30 s, at once when
     /// woken by a new message). Audited. Exit 0; 3 no such message.
-    #[command(after_long_help = "Examples:\n  aoex mail retry message --id 20261208140000-1a2b3c4d")]
+    #[command(after_long_help = "Examples:\n  aoex mail rerun message --id 20261208140000-1a2b3c4d")]
     Message {
         /// The message's id (`show queue`).
         #[arg(long, value_name = "ID", required = true)]
@@ -317,11 +317,11 @@ enum RetryCmd {
 }
 
 #[derive(Subcommand)]
-enum DropCmd {
+enum DeleteCmd {
     /// A message taken out of the queue for good, its body with it (a dry run unless --dry-run false).
     ///
     /// Audited. Exit 0; 3 no such message.
-    #[command(after_long_help = "Examples:\n  aoex mail drop message --id 20261208140000-1a2b3c4d\n  aoex mail drop message --id 20261208140000-1a2b3c4d --dry-run false")]
+    #[command(after_long_help = "Examples:\n  aoex mail delete message --id 20261208140000-1a2b3c4d\n  aoex mail delete message --id 20261208140000-1a2b3c4d --dry-run false")]
     Message {
         /// The message's id (`show queue`).
         #[arg(long, value_name = "ID", required = true)]
@@ -358,7 +358,83 @@ enum ApplyCmd {
     },
 }
 
+// ── renamed commands: begin (scripts/build/rename-command.py) ──
+/// THE RENAMED COMMANDS: old words → the words of today (one word per meaning — the fleet's rule, op/ao
+/// docs/md/commands.md "The command groups"). An old name runs as an alias for one release and says the new
+/// one; the call is rewritten before the parser, the policy pass and an approval read it. A command of one
+/// word has "" as its second word.
+const RENAMED_COMMANDS: &[(&[&str; 2], &[&str; 2])] = &[
+    (&["retry", "message"], &["rerun", "message"]),
+    (&["drop", "message"], &["delete", "message"]),
+];
+
+/// The call with a renamed command's old words replaced by today's — the command first, or after `run` /
+/// `help`, in either syntax order (object first also in its plural: `partners get`) — and the two names
+/// (old, new); `None` when the call uses no old name.
+fn renamed(argv: &[String]) -> Option<(Vec<String>, String, String)> {
+    let at = usize::from(matches!(argv.first().map(String::as_str), Some("run" | "help")));
+    let a = argv.get(at)?.as_str();
+    let b = argv.get(at + 1).map(String::as_str).unwrap_or("");
+    let object = |word: &str, object: &str| word == object || word.strip_suffix('s') == Some(object);
+    let two = RENAMED_COMMANDS.iter().find(|(old, _)| !old[1].is_empty() && ((old[0] == a && old[1] == b) || (old[0] == b && object(a, old[1]))));
+    let (old, new, n) = match two {
+        Some((old, new)) => (old, new, 2),
+        None => RENAMED_COMMANDS.iter().find(|(old, _)| old[1].is_empty() && old[0] == a).map(|(old, new)| (old, new, 1))?,
+    };
+    let words = |w: &[&str; 2]| w.iter().filter(|x| !x.is_empty()).map(|x| x.to_string()).collect::<Vec<_>>();
+    let mut out = argv[..at].to_vec();
+    out.extend(words(new));
+    out.extend_from_slice(&argv[at + n..]);
+    Some((out, words(old).join(" "), words(new).join(" ")))
+}
+
+/// A renamed command's old name runs as its words of today: this binary again with the call rewritten,
+/// after one line that names the new command.
+fn run_renamed() {
+    let argv: Vec<String> = std::env::args().skip(1).collect();
+    if let Some((now, old, new)) = renamed(&argv) {
+        use std::os::unix::process::CommandExt;
+        eprintln!("mail: `{old}` is `aoex mail {new}` now — the old name is an alias for this release only");
+        let e = match std::env::current_exe() {
+            Ok(exe) => std::process::Command::new(exe).args(&now).exec().to_string(),
+            Err(e) => e.to_string(),
+        };
+        eprintln!("mail: {e}");
+        std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod renamed_tests {
+    use super::{renamed, RENAMED_COMMANDS};
+
+    fn a(words: &[&str]) -> Vec<String> {
+        words.iter().filter(|w| !w.is_empty()).map(|w| w.to_string()).collect()
+    }
+
+    #[test]
+    fn a_renamed_commands_old_name_runs_as_the_new_one() {
+        for (old, new) in RENAMED_COMMANDS {
+            let (now, was, is) = renamed(&a(&[old[0], old[1], "--flag", "v"])).unwrap();
+            assert_eq!(now, a(&[new[0], new[1], "--flag", "v"]));
+            assert_eq!((was, is), (a(&old[..]).join(" "), a(&new[..]).join(" ")));
+            assert_eq!(renamed(&a(&["run", old[0], old[1]])).unwrap().0, a(&["run", new[0], new[1]]));
+            assert_eq!(renamed(&a(&["help", old[0], old[1]])).unwrap().0, a(&["help", new[0], new[1]]));
+            if !old[1].is_empty() {
+                assert_eq!(renamed(&a(&[old[1], old[0], "--flag", "v"])).unwrap().0, a(&[new[0], new[1], "--flag", "v"]));
+                assert_eq!(renamed(&a(&[&format!("{}s", old[1]), old[0]])).unwrap().0, a(&[new[0], new[1]]));
+            }
+            assert!(renamed(&a(&[new[0], new[1]])).is_none(), "the new name is no old name: {new:?}");
+        }
+        assert!(renamed(&[]).is_none());
+        assert!(renamed(&a(&["get", "policy"])).is_none());
+    }
+}
+// ── renamed commands: end ──
+
 fn main() -> ExitCode {
+    // a renamed command's old name: the call rewritten, this binary run again (RENAMED_COMMANDS)
+    run_renamed();
     command_spec::release_main!();
     let cli = command_spec::clap_bridge::parse_with_policy::<Cli>();
     match run(cli) {
@@ -383,8 +459,8 @@ fn run(cli: Cli) -> Result<ExitCode, ops::Fail> {
         Top::Show { cmd: ShowCmd::Dns { domain, output } } => show_dns(&env, &domain, output),
         Top::Show { cmd: ShowCmd::Status { output } } => show_status(&env, output),
         Top::Test { cmd: TestCmd::Delivery { to, from, via, wait_for, probe_port_25, output } } => test_delivery(&env, &to, &from, via, wait_for, probe_port_25, output),
-        Top::Retry { cmd: RetryCmd::Message { id } } => retry_message(&env, &id),
-        Top::Drop { cmd: DropCmd::Message { id, dry_run } } => drop_message(&env, &id, dry_run),
+        Top::Rerun { cmd: RerunCmd::Message { id } } => retry_message(&env, &id),
+        Top::Delete { cmd: DeleteCmd::Message { id, dry_run } } => drop_message(&env, &id, dry_run),
         Top::Apply { cmd: ApplyCmd::Dns { domain, zone, approval, dry_run, output } } => apply_dns(&env, &domain, &zone, &approval, dry_run, output),
         Top::Serve => serve(env),
         Top::GenMan { out } => gen_man(&out).map(|_| ExitCode::SUCCESS).map_err(|e| Fail(3, e)),

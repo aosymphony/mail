@@ -1,10 +1,10 @@
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
-.TH aoex-mail-drop-message 1  "aoex-mail-drop-message " 
+.TH aoex-mail-delete-message 1  "aoex-mail-delete-message " 
 .SH NAME
-aoex\-mail\-drop\-message \- A message taken out of the queue for good, its body with it (a dry run unless \-\-dry\-run false)
+aoex\-mail\-delete\-message \- A message taken out of the queue for good, its body with it (a dry run unless \-\-dry\-run false)
 .SH SYNOPSIS
-\fBaoex\-mail\-drop\-message\fR <\fB\-\-id\fR> [\fB\-\-dry\-run\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+\fBaoex\-mail\-delete\-message\fR <\fB\-\-id\fR> [\fB\-\-dry\-run\fR] [\fB\-h\fR|\fB\-\-help\fR] 
 .SH DESCRIPTION
 A message taken out of the queue for good, its body with it (a dry run unless \-\-dry\-run false).
 .PP
@@ -31,5 +31,5 @@ false
 Print help (see a summary with \*(Aq\-h\*(Aq)
 .SH EXTRA
 Examples:
-  aoex mail drop message \-\-id 20261208140000\-1a2b3c4d
-  aoex mail drop message \-\-id 20261208140000\-1a2b3c4d \-\-dry\-run false
+  aoex mail delete message \-\-id 20261208140000\-1a2b3c4d
+  aoex mail delete message \-\-id 20261208140000\-1a2b3c4d \-\-dry\-run false

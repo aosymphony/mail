@@ -21,10 +21,10 @@ tasks:
     aoex mail show queue --state failed
 - name: retry
   command: >-
-    aoex mail retry message --id "${RETRY_ID}"
+    aoex mail rerun message --id "${RETRY_ID}"
 - name: drop
   command: >-
-    aoex mail drop message --id "${DROP_ID}"
+    aoex mail delete message --id "${DROP_ID}"
 - name: status
   command: >-
     aoex mail show status
