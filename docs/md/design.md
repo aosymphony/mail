@@ -73,6 +73,18 @@ topic: design
 - `show dns` asks the resolver what is published and says present, missing or differs.
 - `apply dns` runs `aoex dnsm create record` per missing record, as dnsm's dry run unless `--dry-run false`; a production zone needs dnsm's four eyes (`--changes-approval`).
 
+### When AO cannot write the zone
+
+- `apply dns` needs a dnsm provider for the zone; without one dnsm refuses (DNSM1002E) and `apply dns` says so (MAIL1011W).
+- Then the zone's administrator adds the DKIM record by hand, in the DNS provider's console.
+- The record: type `TXT`, name `<selector>._domainkey.<domain>` (selector `ao1` by default), value `v=DKIM1; k=rsa; p=<public key>` as one line.
+- `aoex mail show dns --domain <domain> --output json` prints the full value; it is the public half of the key, so it is no secret.
+- Copy the value from the command's output or from a text file, not from a printed page: a page breaks the long line.
+- Check: `dig +short TXT <selector>._domainkey.<domain>` shows the value, and `show dns` says `present`.
+- Until the record is published, receivers cannot check the signature; with DMARC `p=reject` or `p=quarantine` on the sender domain they may refuse the mail or put it into spam.
+- `show status` does not look at the DKIM record: `direct ready` means port 25, PTR and SPF hold; `show dns` is the check for DKIM.
+- After the record is published: `aoex mail test delivery --to <address> --via relay` sends one test mail through the running relay and says the receiving server's answer.
+
 ## What is never written down
 
 - The audit and the daemon log carry the message id, the domains, counts, outcomes and redacted reasons.
