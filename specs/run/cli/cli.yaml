@@ -108,6 +108,45 @@ commands:
             possible_values:
             - 'true'
             - 'false'
+      policy:
+        about: |-
+          Delete a policy — where it is used first; restorable for 30
+          days
+        parameters:
+          name:
+            help: |-
+              The policy to delete (a command's default policy is
+              changed, never deleted)
+            type: string
+            value: NAME
+            required: true
+          command:
+            help: |-
+              The command of a parameter policy (a policy is keyed by
+              command and name); absent: the entry policy of that name
+            type: string
+            value: COMMAND
+          confirm:
+            help: |-
+              true = delete it although stored commands or schedules
+              name it (they are listed first); false (default) =
+              refuse and list them
+            type: enum
+            value: CONFIRM
+            default: 'false'
+            possible_values:
+            - 'true'
+            - 'false'
+          dry-run:
+            help: |-
+              true = a DRY RUN: what the delete would take away and
+              where the policy is used — nothing deleted
+            type: enum
+            value: DRY_RUN
+            default: 'false'
+            possible_values:
+            - 'true'
+            - 'false'
   get:
     about: Show the stored parameter policies (`get policy`)
     compiled: true
@@ -423,6 +462,12 @@ commands:
               dry run unless --dry-run false)
             parameters:
             - id
+          delete policy:
+            about: |-
+              Delete a policy — where it is used first; restorable for 30
+              days
+            parameters:
+            - confirm
           rerun message:
             about: |-
               A deferred or failed message tried again now (a failed one back

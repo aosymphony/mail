@@ -28,7 +28,7 @@ The gate `check-command-tests` reads the same model; the rules are in [`command-
 
 ## 2. The commands and their tests
 
-12 commands; 10 have every test kind their class requires.
+13 commands; 10 have every test kind their class requires.
 One row per command and test: the kind, the test, what it proves.
 A scenario with cases names them; `exit` in the check column means only the exit code is checked, `asserted` that the outcome is.
 `<family>:<scenario>` is a scenario of another family that calls the command.
@@ -43,6 +43,7 @@ A scenario with cases names them; `exit` in the check column means only the exit
 | `delete message` | cli | `the-old-names-are-aliases` | asserted | every renamed command of mail still answers its old name — the call runs as the new command after one line on stderr that names it |
 | `delete message` | unit | `queue-retry-drop` | asserted | mail test delivery deferred (451) and failed (550, null MX) — exit 1 with MAIL1007E |
 | `delete message` | integration | `queue-retry-drop` | asserted | mail test delivery deferred (451) and failed (550, null MX) — exit 1 with MAIL1007E |
+| `delete policy` | — | — | — | not tested yet |
 | `get policy` | unit | `aoex-mail` `a_renamed_commands_old_name_runs_as_the_new_one` | test | a renamed commands old name runs as the new one |
 | `rerun message` | cli | `queue-retry-drop` | asserted | mail test delivery deferred (451) and failed (550, null MX) — exit 1 with MAIL1007E |
 | `rerun message` | cli | `the-old-names-are-aliases` | asserted | every renamed command of mail still answers its old name — the call runs as the new command after one line on stderr that names it |
@@ -115,7 +116,12 @@ A scenario with cases names them; `exit` in the check column means only the exit
 
 ## 3. Not tested yet
 
-Every command has every required kind.
+A required kind without a test, and the rule that requires it.
+
+| command | missing | required because |
+|---|---|---|
+| `delete policy` | cli | every command |
+| `delete policy` | unit | a spec command of a family with Rust crates |
 
 ## 4. Called, the result not checked
 
