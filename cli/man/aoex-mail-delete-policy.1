@@ -1,0 +1,45 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH aoex-mail-delete-policy 1  "aoex-mail-delete-policy " 
+.SH NAME
+aoex\-mail\-delete\-policy \- Delete a policy — where it is used first; restorable for 30 days
+.SH SYNOPSIS
+\fBaoex\-mail\-delete\-policy\fR <\fB\-\-name\fR> [\fB\-\-command\fR] [\fB\-\-confirm\fR] [\fB\-\-dry\-run\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+Delete a policy — where it is used first; restorable for 30 days
+.SH OPTIONS
+.TP
+\fB\-\-name\fR \fI<NAME>\fR
+The policy to delete (a command\*(Aqs default policy is changed, never deleted)
+.TP
+\fB\-\-command\fR \fI<COMMAND>\fR
+The command of a parameter policy (a policy is keyed by command and name); absent: the entry policy of that name
+.TP
+\fB\-\-confirm\fR [\fI<CONFIRM>\fR] [default: false]
+true = delete it although stored commands or schedules name it (they are listed first); false (default) = refuse and list them
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+true
+.IP \(bu 2
+false
+.RE
+.TP
+\fB\-\-dry\-run\fR [\fI<DRY_RUN>\fR] [default: false]
+true = a DRY RUN: what the delete would take away and where the policy is used — nothing deleted
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+true
+.IP \(bu 2
+false
+.RE
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
