@@ -43,7 +43,7 @@ A scenario with cases names them; `exit` in the check column means only the exit
 | `delete message` | cli | `the-old-names-are-aliases` | asserted | every renamed command of mail still answers its old name — the call runs as the new command after one line on stderr that names it |
 | `delete message` | unit | `queue-retry-drop` | asserted | mail test delivery deferred (451) and failed (550, null MX) — exit 1 with MAIL1007E |
 | `delete message` | integration | `queue-retry-drop` | asserted | mail test delivery deferred (451) and failed (550, null MX) — exit 1 with MAIL1007E |
-| `delete policy` | — | — | — | not tested yet |
+| `delete policy` | — | — | — | excluded by the test plan |
 | `get policy` | unit | `aoex-mail` `a_renamed_commands_old_name_runs_as_the_new_one` | test | a renamed commands old name runs as the new one |
 | `rerun message` | cli | `queue-retry-drop` | asserted | mail test delivery deferred (451) and failed (550, null MX) — exit 1 with MAIL1007E |
 | `rerun message` | cli | `the-old-names-are-aliases` | asserted | every renamed command of mail still answers its old name — the call runs as the new command after one line on stderr that names it |
@@ -116,12 +116,7 @@ A scenario with cases names them; `exit` in the check column means only the exit
 
 ## 3. Not tested yet
 
-A required kind without a test, and the rule that requires it.
-
-| command | missing | required because |
-|---|---|---|
-| `delete policy` | cli | every command |
-| `delete policy` | unit | a spec command of a family with Rust crates |
+Every command has every required kind.
 
 ## 4. Called, the result not checked
 
@@ -131,6 +126,7 @@ None.
 
 | command | reason |
 |---|---|
+| `delete policy` | the router's own commands (ao-clap, the same code in every family) — tested once, by aoex's scenario policy-router |
 | `get policy` | the router's own commands (ao-clap, the same code in every family) — tested once, by aoex's scenario policy-router |
 | `set policy` | the router's own commands (ao-clap, the same code in every family) — tested once, by aoex's scenario policy-router |
 
