@@ -13,11 +13,11 @@ variables:
   WORKLOAD: 'wlen'  # wlen | slurm — the workload engine that places its work
   NAME: ''  # One policy: `name`, or `name@version` for a kept version (none = every stored policy; without --command every command's of that name — `--name default` shows every command's default policy, each named like its command)
   COMMAND: ''  # One command's policies (a policy is keyed by command and name): with --name the one policy, alone every policy of the command
-  JSON: 'false'  # Machine-readable: one JSON object (`{family, policies: […]}`) — true | false
+  OUTPUT: 'text'  # The form of the answer: text, or json — one JSON object (`{family, policies: […]}`)
   TIME_LIMIT: ''  # the step's time limit (90s, 30m, 2h); empty = none — wlen ends the step at it
   MEMORY_LIMIT: ''  # the step's memory limit (512MiB, 8GiB); empty = none
 tasks:
 - name: policy
   command: >-
-    aoex mail get policy --name "${NAME}" --command "${COMMAND}" --json "${JSON}"
+    aoex mail get policy --name "${NAME}" --command "${COMMAND}" --output "${OUTPUT}"
   constraints: {time: '${TIME_LIMIT}', memory: '${MEMORY_LIMIT}'}

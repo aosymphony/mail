@@ -177,12 +177,22 @@ commands:
             value: COMMAND
           json:
             help: |-
-              Machine-readable: one JSON object (`{family, policies:
-              […]}`)
+              `--output json` in its former spelling (still taken)
             value: JSON
+            hidden: true
             possible_values:
             - 'true'
             - 'false'
+          output:
+            help: |-
+              The form of the answer: text, or json — one JSON
+              object (`{family, policies: […]}`)
+            type: enum
+            value: OUTPUT
+            default: text
+            possible_values:
+            - text
+            - json
   rerun:
     about: 'Rerun: message — a waiting or failed message tried again now'
     compiled: true

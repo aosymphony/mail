@@ -4,7 +4,7 @@
 .SH NAME
 aoex\-mail\-get\-policy \- Show the stored policies, or one of them by name
 .SH SYNOPSIS
-\fBaoex\-mail\-get\-policy\fR [\fB\-\-name\fR] [\fB\-\-command\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+\fBaoex\-mail\-get\-policy\fR [\fB\-\-name\fR] [\fB\-\-command\fR] [\fB\-\-output\fR] [\fB\-h\fR|\fB\-\-help\fR] 
 .SH DESCRIPTION
 Show the stored policies, or one of them by name.
 .PP
@@ -17,8 +17,18 @@ One policy: `name`, or `name@version` for a kept version (none = every stored po
 \fB\-\-command\fR \fI<COMMAND>\fR
 One command\*(Aqs policies (a policy is keyed by command and name): with \-\-name the one policy, alone every policy of the command
 .TP
-\fB\-\-json\fR
-Machine\-readable: one JSON object (`{family, policies: […]}`)
+\fB\-\-output\fR \fI<OUTPUT>\fR [default: text]
+The form of the answer: text, or json — one JSON object (`{family, policies: […]}`)
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+text
+.IP \(bu 2
+json
+.RE
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help (see a summary with \*(Aq\-h\*(Aq)
