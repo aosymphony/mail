@@ -43,7 +43,7 @@ tasks:
   depends_on: [through-the-smarthost]
   command: >-
     set -e;
-    aoex mail set delivery --mode provider --provider mailersend --smtp-user MS_test@example.net --password-ref 'safe://bao/kv/ao/mail/mailersend#password' --dry-run --output json > "${WORK}/ms.json";
+    aoex mail set delivery --mode provider --provider mailersend --smtp-user MS_test@example.net --password-ref 'safe://bao/kv/ao/mail/mailersend#password' --dry-run true --output json > "${WORK}/ms.json";
     python3 -c 'import json,sys; d=json.load(open(sys.argv[1]))["would_set"]["provider"];
     assert (d["host"], d["port"], d["starttls"], d["ssl"]) == ("smtp.mailersend.net", 587, True, False), d;
     assert d["password_ref"] == "safe://bao/kv/ao/mail/mailersend#password", d' "${WORK}/ms.json";

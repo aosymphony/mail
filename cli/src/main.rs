@@ -154,7 +154,7 @@ enum SetCmd {
     /// next delivery. Audited. Exit 0; 3 refused (a password that is no
     /// safe:// reference, a provider without a host).
     #[command(
-        after_long_help = "Examples:\n  aoex mail set delivery --mode direct --dkim-domain aomation.net --dkim-selector ao1\n  aoex mail set delivery --mode provider --provider mailersend --smtp-user MS_abc@aomation.net --password-ref safe://bao/kv/ao/mail/mailersend#password\n  aoex mail set delivery --mode provider --provider smtp --host smtp.example.org --port 587 --dry-run"
+        after_long_help = "Examples:\n  aoex mail set delivery --mode direct --dkim-domain aomation.net --dkim-selector ao1\n  aoex mail set delivery --mode provider --provider mailersend --smtp-user MS_abc@aomation.net --password-ref safe://bao/kv/ao/mail/mailersend#password\n  aoex mail set delivery --mode provider --provider smtp --host smtp.example.org --port 587 --dry-run true"
     )]
     Delivery {
         /// direct = to the recipients' exchangers; provider = through a smarthost.

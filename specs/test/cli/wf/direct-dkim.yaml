@@ -39,7 +39,7 @@ tasks:
     set -e;
     aoex mail show delivery > "${WORK}/d0.txt"; grep -q '^delivery   provider (no delivery set yet' "${WORK}/d0.txt";
     aoex mail show status > "${WORK}/st0.txt" || true; grep -q '^  outbound-25  MISSING not checked yet' "${WORK}/st0.txt"; test ! -e "${AO_DATA}/mail/probe-25.json";
-    aoex mail set delivery --mode direct --dkim-domain example.net --dkim-selector ao1 --dry-run > "${WORK}/dry.txt";
+    aoex mail set delivery --mode direct --dkim-domain example.net --dkim-selector ao1 --dry-run true > "${WORK}/dry.txt";
     grep -q '^MAIL8120I DRY RUN: nothing changed — set delivery' "${WORK}/dry.txt"; grep -q 'the DKIM key would be kept in safe at safe://bao/kv/ao/mail/dkim/example.net/ao1#private_key' "${WORK}/dry.txt";
     test ! -e "${AO_HOME}/config/mail/mail.yaml"; test ! -e "${AO_DATA}/mail/dkim/example.net.ao1.pem";
     AO_SAFE_BIN=/nonexistent/aoex-safe aoex mail set delivery --mode direct --dkim-domain example.net --dkim-selector ao1 > "${WORK}/set.txt" 2> "${WORK}/set.err"; grep -q '^MAIL1003I the delivery is set: mode direct' "${WORK}/set.txt";

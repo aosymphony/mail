@@ -51,7 +51,7 @@ fn safe_bin() -> Result<std::path::PathBuf, String> {
 pub fn store(reference: &str, value: &[u8], reason: &str) -> Result<(), String> {
     let bin = safe_bin()?;
     let mut child = Command::new(&bin)
-        .args(["set", "secret", reference, "--reason", reason])
+        .args(["set", "secret", "--secret", reference, "--reason", reason])
         .env_remove("AO_OUTPUT")
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
