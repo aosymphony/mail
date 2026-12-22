@@ -1,12 +1,23 @@
 #!/bin/sh
 # A STAND-IN OF aoex-safe for the scenarios (never a real store): `set secret
-# REF --reason R` keeps stdin under $SAFE_STANDIN_DIR (0600), `resolve ref REF
-# …` prints it or says it is not there (exit 1). Any other call: exit 2.
+# --secret REF --reason R` keeps stdin under $SAFE_STANDIN_DIR (0600), `resolve
+# ref --reference REF …` prints it or says it is not there (exit 1). Any other
+# call (a reference without its flag too): exit 2.
 d="${SAFE_STANDIN_DIR:?SAFE_STANDIN_DIR names the stand-in's store}"
 mkdir -p "$d"
-key=$(printf '%s' "$3" | sha256sum | cut -c1-16)
-case "$1 $2" in
-  "set secret") umask 077; cat > "$d/$key"; printf '%s\n' "$3" >> "$d/refs" ;;
-  "resolve ref") [ -f "$d/$key" ] || { echo "aoex safe: $3: not there" >&2; exit 1; }; cat "$d/$key" ;;
-  *) exit 2 ;;
+words="$1 $2"; shift 2 2> /dev/null || exit 2
+case "$words" in "set secret") flag=--secret ;; "resolve ref") flag=--reference ;; *) exit 2 ;; esac
+ref=
+while [ $# -gt 0 ]; do
+  case "$1" in
+    "$flag") ref="$2"; shift 2 2> /dev/null || exit 2 ;;
+    "$flag"=*) ref="${1#*=}"; shift ;;
+    *) shift ;;
+  esac
+done
+[ -n "$ref" ] || exit 2
+key=$(printf '%s' "$ref" | sha256sum | cut -c1-16)
+case "$words" in
+  "set secret") umask 077; cat > "$d/$key"; printf '%s\n' "$ref" >> "$d/refs" ;;
+  "resolve ref") [ -f "$d/$key" ] || { echo "aoex safe: $ref: not there" >&2; exit 1; }; cat "$d/$key" ;;
 esac
