@@ -203,7 +203,7 @@ fn required_tls_refuses_an_exchanger_without_starttls() {
 
 fn safe_standin(dir: &std::path::Path, password: &str) -> std::path::PathBuf {
     let p = dir.join("aoex-safe");
-    std::fs::write(&p, format!("#!/bin/sh\n[ \"$1 $2\" = \"resolve ref\" ] || exit 2\n[ \"$3\" = \"safe://bao/kv/ao/mail/test#password\" ] || {{ echo 'aoex safe: not there' >&2; exit 1; }}\nprintf '%s\\n' '{password}'\n")).unwrap();
+    std::fs::write(&p, format!("#!/bin/sh\n[ \"$1 $2 $3\" = \"resolve ref --reference\" ] || exit 2\n[ \"$4\" = \"safe://bao/kv/ao/mail/test#password\" ] || {{ echo 'aoex safe: not there' >&2; exit 1; }}\nprintf '%s\\n' '{password}'\n")).unwrap();
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
     p
