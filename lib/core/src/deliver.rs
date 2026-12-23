@@ -628,7 +628,7 @@ impl Deliverer {
             return;
         }
         let m = crate::dsn::report(q, rcpts, action, &self.settings.helo, original);
-        if let Ok(b) = self.store.enqueue("", &[q.from.clone()], &m, "relay") {
+        if let Ok(b) = self.store.enqueue("", std::slice::from_ref(&q.from), &m, "relay") {
             let line = json!({"at": crate::audit::now(), "action": "dsn-queued", "dsn": action, "id": b.id, "for": q.id, "recipients": rcpts.len(), "domains": b.domains()});
             crate::audit::log(&line);
             let _ = crate::audit::append(&self.paths.audit_file(), &line);

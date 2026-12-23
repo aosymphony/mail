@@ -51,6 +51,7 @@ pub fn load(paths: &Paths, day: &str) -> BTreeMap<String, Day> {
 /// (starttls-not-supported, certificate-host-mismatch, certificate-expired,
 /// certificate-not-trusted, validation-failure, tlsa-invalid, dane-required,
 /// sts-policy-fetch-error, sts-webpki-invalid).
+#[allow(clippy::too_many_arguments)]
 pub fn record(paths: &Paths, t: u64, domain: &str, policy_type: &str, policy: &[String], patterns: &[String], mx: &str, failure: Option<&str>) {
     let day = day_of(t);
     let mut all = load(paths, &day);
@@ -206,7 +207,7 @@ pub fn send_due(paths: &Paths, s: &Settings, r: &Resolver, from: &str, t: u64) -
             }
             for to in rua(r, &domain) {
                 let rep = report(s, day, &domain, &d, from);
-                if store.enqueue(from, &[to.clone()], &mail(s, from, &to, &domain, day, &rep), "relay").is_ok() {
+                if store.enqueue(from, std::slice::from_ref(&to), &mail(s, from, &to, &domain, day, &rep), "relay").is_ok() {
                     n += 1;
                     let line = json!({"at": crate::audit::now(), "action": "tlsrpt-queued", "day": day, "domain": domain});
                     crate::audit::log(&line);
