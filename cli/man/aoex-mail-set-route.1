@@ -1,0 +1,105 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH aoex-mail-set-route 1  "aoex-mail-set-route " 
+.SH NAME
+aoex\-mail\-set\-route \- A recipient domain\*(Aqs own way: direct, or through a smarthost of its own (or the delivery\*(Aqs smarthosts) — whatever the delivery\*(Aqs mode
+.SH SYNOPSIS
+\fBaoex\-mail\-set\-route\fR <\fB\-\-domain\fR> <\fB\-\-mode\fR> [\fB\-\-provider\fR] [\fB\-\-host\fR] [\fB\-\-port\fR] [\fB\-\-starttls\fR] [\fB\-\-ssl\fR] [\fB\-\-smtp\-user\fR] [\fB\-\-password\-ref\fR] [\fB\-\-dry\-run\fR] [\fB\-\-output\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+A recipient domain\*(Aqs own way: direct, or through a smarthost of its own (or the delivery\*(Aqs smarthosts) — whatever the delivery\*(Aqs mode.
+.PP
+\-\-domain example.org takes that domain; .example.org every domain below it (an exact route wins). A route replaces the domain\*(Aqs route of before; the routes, further smarthosts and DKIM rotations are kept by `set delivery`. The running relay reads it at its next delivery. Audited. Exit 0; 3 refused (a password that is no safe:// reference, provider mode without a smarthost).
+.SH OPTIONS
+.TP
+\fB\-\-domain\fR \fI<DOMAIN>\fR
+The recipient domain (example.org), or .example.org for every domain below it
+.TP
+\fB\-\-mode\fR \fI<MODE>\fR
+direct = to the domain\*(Aqs exchangers; provider = a smarthost (\-\-host, or the delivery\*(Aqs smarthosts when none is named)
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+direct
+.IP \(bu 2
+provider
+.RE
+.TP
+\fB\-\-provider\fR \fI<PROVIDER>\fR [default: ]
+The route\*(Aqs smarthost profile: mailersend or smtp (\-\-host); empty = the delivery\*(Aqs smarthosts (provider mode)
+.TP
+\fB\-\-host\fR \fI<HOST>\fR [default: ]
+The route\*(Aqs smarthost; empty = the profile\*(Aqs, or the delivery\*(Aqs smarthosts
+.TP
+\fB\-\-port\fR \fI<PORT>\fR [default: 0]
+The smarthost\*(Aqs port; 0 = the profile\*(Aqs, else 587 (465 with \-\-ssl true)
+.TP
+\fB\-\-starttls\fR \fI<STARTTLS>\fR [default: true]
+true = STARTTLS after connecting (the certificate verified)
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+true
+.IP \(bu 2
+false
+.RE
+.TP
+\fB\-\-ssl\fR \fI<SSL>\fR [default: false]
+true = TLS from the first byte (port 465); not with \-\-starttls true
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+true
+.IP \(bu 2
+false
+.RE
+.TP
+\fB\-\-smtp\-user\fR \fI<SMTP_USER>\fR [default: ]
+The smarthost\*(Aqs login; empty = it asks none
+.TP
+\fB\-\-password\-ref\fR \fI<PASSWORD_REF>\fR [default: ]
+The login\*(Aqs password BY REFERENCE: safe://<store>/<path>#<key>; empty = none
+.TP
+\fB\-\-dry\-run\fR [\fI<DRY_RUN>\fR] [default: false]
+true = say what the route would be, change nothing; false (the default) = set it
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+true
+.IP \(bu 2
+false
+.RE
+.TP
+\fB\-\-output\fR \fI<OUTPUT>\fR [default: text]
+text for a person, json for a program, yaml
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+text
+.IP \(bu 2
+json
+.IP \(bu 2
+yaml
+.RE
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.SH EXTRA
+Examples:
+  aoex mail set route \-\-domain example.org \-\-mode direct
+  aoex mail set route \-\-domain .example.com \-\-mode provider \-\-provider smtp \-\-host smtp.example.net \-\-port 587
+  aoex mail set route \-\-domain example.org \-\-mode direct \-\-dry\-run true

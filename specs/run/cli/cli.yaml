@@ -76,6 +76,107 @@ commands:
             - text
             - json
             - yaml
+  create:
+    about: |-
+      Create: smarthost — a further smarthost after the provider
+      (failover, in order)
+    compiled: true
+    commands:
+      smarthost:
+        about: |-
+          A further smarthost, tried after the provider and the ones
+          before it when they do not answer or answer 4xx for the whole
+          message (failover)
+        about_long: |-
+          A further smarthost, tried after the provider and the ones
+          before it when they do not answer or answer 4xx for the whole
+          message (failover).
+
+          Appended at the end of the order (`show routes`). Its password
+          is a safe:// reference only, resolved at send time. Audited.
+          Exit 0; 3 refused (no host, a password that is no reference, the
+          same host and port twice).
+        parameters:
+          provider:
+            help: |-
+              The profile: mailersend (its host, port 587, STARTTLS)
+              or smtp (any SMTP server: --host); empty = smtp
+            type: string
+            value: PROVIDER
+            default: ''
+          host:
+            help: |-
+              The smarthost's host name; empty = the profile's
+            type: string
+            value: HOST
+            default: ''
+          port:
+            help: |-
+              The smarthost's port; 0 = the profile's, else 587 (465
+              with --ssl true)
+            type: uint
+            value: PORT
+            default: '0'
+          starttls:
+            help: |-
+              true = STARTTLS after connecting (the certificate
+              verified)
+            type: enum
+            value: STARTTLS
+            default: 'true'
+            possible_values:
+            - 'true'
+            - 'false'
+          ssl:
+            help: |-
+              true = TLS from the first byte (port 465); not with
+              --starttls true
+            type: enum
+            value: SSL
+            default: 'false'
+            possible_values:
+            - 'true'
+            - 'false'
+          smtp-user:
+            help: |-
+              The smarthost's login; empty = it asks none
+            type: string
+            value: SMTP_USER
+            default: ''
+          password-ref:
+            help: |-
+              The login's password BY REFERENCE:
+              safe://<store>/<path>#<key>; empty = none
+            type: string
+            value: PASSWORD_REF
+            default: ''
+          rate-per-minute:
+            help: |-
+              Messages per minute through it (its own limit); 0 (the
+              default) = no limit
+            type: uint
+            value: RATE_PER_MINUTE
+            default: '0'
+          dry-run:
+            help: |-
+              true = say where it would go in the order, change
+              nothing; false (the default) = add it
+            type: enum
+            value: DRY_RUN
+            default: 'false'
+            possible_values:
+            - 'true'
+            - 'false'
+          output:
+            help: |-
+              text for a person, json for a program, yaml
+            type: enum
+            value: OUTPUT
+            default: text
+            possible_values:
+            - text
+            - json
+            - yaml
   delete:
     about: |-
       Delete: message — a message taken out of the queue (a dry run
@@ -147,6 +248,64 @@ commands:
             possible_values:
             - 'true'
             - 'false'
+      route:
+        about: |-
+          A recipient domain's route taken away: its mail goes the
+          delivery's way again (a dry run unless --dry-run false)
+        about_long: |-
+          A recipient domain's route taken away: its mail goes the
+          delivery's way again (a dry run unless --dry-run false).
+
+          Audited. Exit 0; 3 no such route.
+        parameters:
+          domain:
+            help: |-
+              The route's domain as `show routes` lists it
+            type: string
+            value: DOMAIN
+            required: true
+          dry-run:
+            help: |-
+              true (the default) = say what would change, change
+              nothing; false = make the change
+            type: enum
+            value: DRY_RUN
+            default: 'true'
+            possible_values:
+            - 'true'
+            - 'false'
+      smarthost:
+        about: |-
+          A further smarthost taken out of the order (a dry run unless
+          --dry-run false); the provider itself is `set delivery`'s
+        about_long: |-
+          A further smarthost taken out of the order (a dry run unless
+          --dry-run false); the provider itself is `set delivery`'s.
+
+          Audited. Exit 0; 3 no such further smarthost.
+        parameters:
+          host:
+            help: |-
+              The smarthost's host name
+            type: string
+            value: HOST
+            required: true
+          port:
+            help: |-
+              Its port; 0 = any port of that host
+            type: uint
+            value: PORT
+            default: '0'
+          dry-run:
+            help: |-
+              true (the default) = say what would change, change
+              nothing; false = make the change
+            type: enum
+            value: DRY_RUN
+            default: 'true'
+            possible_values:
+            - 'true'
+            - 'false'
   get:
     about: Show the stored parameter policies (`get policy`)
     compiled: true
@@ -207,6 +366,85 @@ commands:
             type: string
             value: ID
             required: true
+  rotate:
+    about: |-
+      Rotate: key — a new DKIM key under a new selector, the old one
+      kept until the overlap is over
+    compiled: true
+    commands:
+      key:
+        about: |-
+          A new DKIM key for the sender domain under a new selector: its
+          record to publish now, the switch to it after --switch-after
+          hours, the old record removed after --overlap hours more
+        about_long: |-
+          A new DKIM key for the sender domain under a new selector: its
+          record to publish now, the switch to it after --switch-after
+          hours, the old record removed after --overlap hours more.
+
+          The new key is generated and kept in safe (as `set delivery`
+          does). Until the switch the old key signs, so the new record has
+          time to spread; after it the new one signs and the old record
+          stays for the overlap, so mail it signed still verifies; then
+          `show dns` says `retire` and `apply dns` removes it through
+          dnsm. --algorithm ed25519 with no Ed25519 key yet adds one (a
+          second signature, no switch to wait for). Audited. Exit 0; 3
+          refused (no DKIM signer for the domain, the selector in use).
+        parameters:
+          domain:
+            help: |-
+              The signing domain (the delivery's --dkim-domain)
+            type: string
+            value: DOMAIN
+            required: true
+          algorithm:
+            help: |-
+              rsa (the default) or ed25519
+            type: enum
+            value: ALGORITHM
+            default: rsa
+            possible_values:
+            - rsa
+            - ed25519
+          selector:
+            help: |-
+              The new selector (letters, digits, hyphens, dots)
+            type: string
+            value: SELECTOR
+            required: true
+          switch-after:
+            help: |-
+              Hours until the new key signs (its record spreads
+              meanwhile)
+            type: uint
+            value: SWITCH_AFTER
+            default: '48'
+          overlap:
+            help: |-
+              Hours the old record stays after the switch
+            type: uint
+            value: OVERLAP
+            default: '168'
+          dry-run:
+            help: |-
+              true = say what the rotation would do, change nothing;
+              false (the default) = rotate
+            type: enum
+            value: DRY_RUN
+            default: 'false'
+            possible_values:
+            - 'true'
+            - 'false'
+          output:
+            help: |-
+              text for a person, json for a program, yaml
+            type: enum
+            value: OUTPUT
+            default: text
+            possible_values:
+            - text
+            - json
+            - yaml
   serve:
     about: |-
       Run the relay: the submission listener, the delivery worker, the
@@ -367,6 +605,41 @@ commands:
             type: string
             value: DKIM_KEY_REF
             default: ''
+          dkim-ed25519-selector:
+            help: |-
+              A second DKIM signature by an Ed25519 key (RFC 8463)
+              under this selector; empty = RSA only. The key is
+              generated and kept in safe like the RSA one, or
+              --dkim-ed25519-key-ref names one
+            type: string
+            value: DKIM_ED25519_SELECTOR
+            default: ''
+          dkim-ed25519-key-ref:
+            help: |-
+              The Ed25519 private key by reference (PKCS#8 PEM); empty
+              = generated
+            type: string
+            value: DKIM_ED25519_KEY_REF
+            default: ''
+          rate-per-minute:
+            help: |-
+              Provider mode: messages per minute through the smarthost
+              (its own limit; the rest wait); 0 (the default) = no
+              limit
+            type: uint
+            value: RATE_PER_MINUTE
+            default: '0'
+          fallback-direct:
+            help: |-
+              Provider mode: true = when every smarthost failed for
+              now, deliver directly to the recipients' exchangers
+              instead of waiting; false (the default) = wait
+            type: enum
+            value: FALLBACK_DIRECT
+            default: 'false'
+            possible_values:
+            - 'true'
+            - 'false'
           dry-run:
             help: |-
               true = say what would be set (and where the DKIM key
@@ -408,14 +681,21 @@ commands:
             required: true
             possible_values:
             - set delivery
+            - set route
             - show delivery
             - show queue
             - show dns
             - show status
+            - show routes
+            - show metrics
             - test delivery
             - rerun message
             - delete message
+            - delete route
+            - delete smarthost
             - apply dns
+            - create smarthost
+            - rotate key
             - serve
           name:
             help: |-
@@ -458,6 +738,21 @@ commands:
             - zone
             - changes-approval
             - output
+          create smarthost:
+            about: |-
+              A further smarthost, tried after the provider and the ones
+              before it when they do not answer or answer 4xx for the whole
+              message (failover)
+            parameters:
+            - provider
+            - host
+            - port
+            - starttls
+            - ssl
+            - smtp-user
+            - password-ref
+            - rate-per-minute
+            - output
           delete message:
             about: |-
               A message taken out of the queue for good, its body with it (a
@@ -470,12 +765,37 @@ commands:
               days
             parameters:
             - confirm
+          delete route:
+            about: |-
+              A recipient domain's route taken away: its mail goes the
+              delivery's way again (a dry run unless --dry-run false)
+            parameters:
+            - domain
+          delete smarthost:
+            about: |-
+              A further smarthost taken out of the order (a dry run unless
+              --dry-run false); the provider itself is `set delivery`'s
+            parameters:
+            - host
+            - port
           rerun message:
             about: |-
               A deferred or failed message tried again now (a failed one back
               in the queue, its expiry counted from now)
             parameters:
             - id
+          rotate key:
+            about: |-
+              A new DKIM key for the sender domain under a new selector: its
+              record to publish now, the switch to it after --switch-after
+              hours, the old record removed after --overlap hours more
+            parameters:
+            - domain
+            - algorithm
+            - selector
+            - switch-after
+            - overlap
+            - output
           serve:
             about: |-
               Run the relay: the submission listener, the delivery worker, the
@@ -498,9 +818,29 @@ commands:
             - dkim-domain
             - dkim-selector
             - dkim-key-ref
+            - dkim-ed25519-selector
+            - dkim-ed25519-key-ref
+            - rate-per-minute
+            - fallback-direct
             - output
           set policy:
             about: Set a parameter policy as its next version
+          set route:
+            about: |-
+              A recipient domain's own way: direct, or through a smarthost of
+              its own (or the delivery's smarthosts) — whatever the
+              delivery's mode
+            parameters:
+            - domain
+            - mode
+            - provider
+            - host
+            - port
+            - starttls
+            - ssl
+            - smtp-user
+            - password-ref
+            - output
           show delivery:
             about: |-
               The delivery: the mode, the smarthost (its password's reference,
@@ -515,12 +855,23 @@ commands:
             parameters:
             - domain
             - output
+          show metrics:
+            about: |-
+              The delivery metrics the running relay serves on its health
+              listener (`/metrics`, the Prometheus text obsv and moni scrape)
           show queue:
             about: |-
               The messages in the queue: id, state, age, attempts, the next
               attempt, the recipients' domains, the last answer
             parameters:
             - state
+            - output
+          show routes:
+            about: |-
+              The order the relay tries: the provider and the further
+              smarthosts (failover), direct delivery after them or not, and
+              the routes per recipient domain
+            parameters:
             - output
           show status:
             about: |-
@@ -541,6 +892,117 @@ commands:
             - wait-for
             - probe-port-25
             - output
+      route:
+        about: |-
+          A recipient domain's own way: direct, or through a smarthost of
+          its own (or the delivery's smarthosts) — whatever the
+          delivery's mode
+        about_long: |-
+          A recipient domain's own way: direct, or through a smarthost of
+          its own (or the delivery's smarthosts) — whatever the
+          delivery's mode.
+
+          --domain example.org takes that domain; .example.org every
+          domain below it (an exact route wins). A route replaces the
+          domain's route of before; the routes, further smarthosts and
+          DKIM rotations are kept by `set delivery`. The running relay
+          reads it at its next delivery. Audited. Exit 0; 3 refused (a
+          password that is no safe:// reference, provider mode without a
+          smarthost).
+        parameters:
+          domain:
+            help: |-
+              The recipient domain (example.org), or .example.org for
+              every domain below it
+            type: string
+            value: DOMAIN
+            required: true
+          mode:
+            help: |-
+              direct = to the domain's exchangers; provider = a
+              smarthost (--host, or the delivery's smarthosts when
+              none is named)
+            type: enum
+            value: MODE
+            required: true
+            possible_values:
+            - direct
+            - provider
+          provider:
+            help: |-
+              The route's smarthost profile: mailersend or smtp
+              (--host); empty = the delivery's smarthosts (provider
+              mode)
+            type: string
+            value: PROVIDER
+            default: ''
+          host:
+            help: |-
+              The route's smarthost; empty = the profile's, or the
+              delivery's smarthosts
+            type: string
+            value: HOST
+            default: ''
+          port:
+            help: |-
+              The smarthost's port; 0 = the profile's, else 587 (465
+              with --ssl true)
+            type: uint
+            value: PORT
+            default: '0'
+          starttls:
+            help: |-
+              true = STARTTLS after connecting (the certificate
+              verified)
+            type: enum
+            value: STARTTLS
+            default: 'true'
+            possible_values:
+            - 'true'
+            - 'false'
+          ssl:
+            help: |-
+              true = TLS from the first byte (port 465); not with
+              --starttls true
+            type: enum
+            value: SSL
+            default: 'false'
+            possible_values:
+            - 'true'
+            - 'false'
+          smtp-user:
+            help: |-
+              The smarthost's login; empty = it asks none
+            type: string
+            value: SMTP_USER
+            default: ''
+          password-ref:
+            help: |-
+              The login's password BY REFERENCE:
+              safe://<store>/<path>#<key>; empty = none
+            type: string
+            value: PASSWORD_REF
+            default: ''
+          dry-run:
+            help: |-
+              true = say what the route would be, change nothing;
+              false (the default) = set it
+            type: enum
+            value: DRY_RUN
+            default: 'false'
+            possible_values:
+            - 'true'
+            - 'false'
+          output:
+            help: |-
+              text for a person, json for a program, yaml
+            type: enum
+            value: OUTPUT
+            default: text
+            possible_values:
+            - text
+            - json
+            - yaml
   show:
     about: |-
       Show: delivery, queue, dns, status — the delivery, what waits,
@@ -599,6 +1061,18 @@ commands:
             - text
             - json
             - yaml
+      metrics:
+        about: |-
+          The delivery metrics the running relay serves on its health
+          listener (`/metrics`, the Prometheus text obsv and moni scrape)
+        about_long: |-
+          The delivery metrics the running relay serves on its health
+          listener (`/metrics`, the Prometheus text obsv and moni scrape).
+
+          Queue depth by state, the oldest waiting message, messages
+          taken, outcomes per recipient domain and way, TLS results by
+          policy, throttling. Read only. Exit 0; 1 the relay does not
+          answer (mail.health.listen off or the daemon down).
       queue:
         about: |-
           The messages in the queue: id, state, age, attempts, the next
@@ -622,6 +1096,29 @@ commands:
             - queued
             - deferred
             - failed
+          output:
+            help: |-
+              text for a person, json for a program, yaml
+            type: enum
+            value: OUTPUT
+            default: text
+            possible_values:
+            - text
+            - json
+            - yaml
+      routes:
+        about: |-
+          The order the relay tries: the provider and the further
+          smarthosts (failover), direct delivery after them or not, and
+          the routes per recipient domain
+        about_long: |-
+          The order the relay tries: the provider and the further
+          smarthosts (failover), direct delivery after them or not, and
+          the routes per recipient domain.
+
+          Read only; passwords by reference only. Exit 0; 3 the delivery
+          file does not hold.
+        parameters:
           output:
             help: |-
               text for a person, json for a program, yaml

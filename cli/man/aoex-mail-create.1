@@ -1,0 +1,20 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH aoex-mail-create 1  "aoex-mail-create " 
+.SH NAME
+aoex\-mail\-create \- Create: smarthost — a further smarthost after the provider (failover, in order)
+.SH SYNOPSIS
+\fBaoex\-mail\-create\fR [\fB\-h\fR|\fB\-\-help\fR] <\fIsubcommands\fR>
+.SH DESCRIPTION
+Create: smarthost — a further smarthost after the provider (failover, in order)
+.SH OPTIONS
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.SH SUBCOMMANDS
+.TP
+aoex\-mail\-create\-smarthost(1)
+A further smarthost, tried after the provider and the ones before it when they do not answer or answer 4xx for the whole message (failover)
+.TP
+aoex\-mail\-create\-help(1)
+Print this message or the help of the given subcommand(s)

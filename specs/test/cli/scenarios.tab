@@ -7,8 +7,10 @@
 # TIER ∈ single | journey | subcommand, + `-fake` when the scenario runs
 # against a stand-in rather than the real component.
 direct-dkim                single-fake  wf/direct-dkim.yaml
+dkim-rotate-dsn            single-fake  wf/dkim-rotate-dsn.yaml
 dns-through-dnsm           single-fake  wf/dns-through-dnsm.yaml
 provider-smarthost         single-fake  wf/provider-smarthost.yaml
 queue-retry-drop           single-fake  wf/queue-retry-drop.yaml
 relay-health-contract      single-fake  wf/relay-health-contract.yaml
+routes-failover-metrics    single-fake  wf/routes-failover-metrics.yaml
 the-old-names-are-aliases  single       wf/the-old-names-are-aliases.yaml

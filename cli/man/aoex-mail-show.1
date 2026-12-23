@@ -25,5 +25,11 @@ The DNS records a sender domain needs for the delivery — DKIM, SPF, DMARC (and
 aoex\-mail\-show\-status(1)
 The relay: is the daemon running (its health answer), where it listens, the delivery mode, the queue\*(Aqs numbers, the last delivery, where the DKIM key is, and which prerequisites of direct delivery are missing
 .TP
+aoex\-mail\-show\-routes(1)
+The order the relay tries: the provider and the further smarthosts (failover), direct delivery after them or not, and the routes per recipient domain
+.TP
+aoex\-mail\-show\-metrics(1)
+The delivery metrics the running relay serves on its health listener (`/metrics`, the Prometheus text obsv and moni scrape)
+.TP
 aoex\-mail\-show\-help(1)
 Print this message or the help of the given subcommand(s)

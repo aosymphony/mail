@@ -79,6 +79,8 @@ pub struct Deliverer {
     pub last: Mutex<Option<serde_json::Value>>,
     /// When the TLS reports were last looked at.
     reports_at: Mutex<u64>,
+    /// A pass queued a message of its own (a DSN, a bounce notice): the worker passes again at once.
+    queued_own: AtomicBool,
 }
 
 /// The secret a `safe://` reference names, read now.
@@ -195,7 +197,16 @@ fn ext_of(q: &Queued, rcpts: &[String]) -> Ext {
 impl Deliverer {
     pub fn new(paths: Paths, settings: Settings) -> Deliverer {
         let store = Store::new(&paths);
-        Deliverer { paths, settings, store, rate: Mutex::new(HashMap::new()), paused: Mutex::new(HashMap::new()), last: Mutex::new(None), reports_at: Mutex::new(0) }
+        Deliverer {
+            paths,
+            settings,
+            store,
+            rate: Mutex::new(HashMap::new()),
+            paused: Mutex::new(HashMap::new()),
+            last: Mutex::new(None),
+            reports_at: Mutex::new(0),
+            queued_own: AtomicBool::new(false),
+        }
     }
 
     fn resolver(&self) -> Result<Resolver, String> {
@@ -426,7 +437,8 @@ impl Deliverer {
 
     fn direct(&self, domain: &str, rule: TlsRule, q: &Queued, rcpts: &[String], data: &[u8]) -> Result<Sent, Failure> {
         let resolver = self.resolver().map_err(Failure::temp)?;
-        let (ex, mx_secure) = if self.settings.dane { resolver.exchangers_sec(domain) } else { resolver.exchangers(domain).map(|e| (e, false)) }.map_err(|e| Failure::temp(format!("the MX lookup of {domain}: {e}")))?;
+        let (ex, mx_secure) =
+            if self.settings.dane { resolver.exchangers_sec(domain) } else { resolver.exchangers(domain).map(|e| (e, false)) }.map_err(|e| Failure::temp(format!("the MX lookup of {domain}: {e}")))?;
         let mut hosts = match ex {
             Exchangers::None(why) => return Err(Failure::perm(why)),
             Exchangers::Hosts(h) => h,
@@ -479,7 +491,13 @@ impl Deliverer {
             if q.envelope.require_tls && dane.is_none() && !sts_enforce {
                 return Err(Failure::perm(format!("5.7.30 REQUIRETLS: {domain}'s exchanger is authenticated neither by DANE nor by an MTA-STS policy")));
             }
-            let policy = if dane.is_some() { "dane" } else if sts.is_some() { "mta-sts" } else { "none" };
+            let policy = if dane.is_some() {
+                "dane"
+            } else if sts.is_some() {
+                "mta-sts"
+            } else {
+                "none"
+            };
             x.dane = dane.clone();
             let send = |tls: Tls, x: &Ext| -> Result<Sent, Failure> {
                 let tcp = smtp_client::connect(&addrs, Duration::from_secs(self.settings.timeout_secs))?;
@@ -573,7 +591,8 @@ impl Deliverer {
             }
         }
         // the sender's notices: the recipients this attempt failed, delivered (relayed) — and a delay once
-        let changed = |q: &Queued, st: RcptState, want: &str| -> Vec<usize> { (0..q.rcpts.len()).filter(|&i| before[i] == RcptState::Pending && q.rcpts[i].state == st && q.rcpts[i].wants(want)).collect() };
+        let changed =
+            |q: &Queued, st: RcptState, want: &str| -> Vec<usize> { (0..q.rcpts.len()).filter(|&i| before[i] == RcptState::Pending && q.rcpts[i].state == st && q.rcpts[i].wants(want)).collect() };
         let failed_now = changed(q, RcptState::Failed, "failure");
         let relayed_now: Vec<usize> = changed(q, RcptState::Sent, "success").into_iter().filter(|&i| !dsn_taken.contains(&q.rcpts[i].addr)).collect();
         let late = !q.delay_notified && pending > 0 && !expired && now().saturating_sub(q.received) >= self.settings.dsn_delay_after;
@@ -629,6 +648,7 @@ impl Deliverer {
         }
         let m = crate::dsn::report(q, rcpts, action, &self.settings.helo, original);
         if let Ok(b) = self.store.enqueue("", std::slice::from_ref(&q.from), &m, "relay") {
+            self.queued_own.store(true, Ordering::SeqCst);
             let line = json!({"at": crate::audit::now(), "action": "dsn-queued", "dsn": action, "id": b.id, "for": q.id, "recipients": rcpts.len(), "domains": b.domains()});
             crate::audit::log(&line);
             let _ = crate::audit::append(&self.paths.audit_file(), &line);
@@ -653,6 +673,7 @@ impl Deliverer {
             n = q.attempts,
         );
         if let Ok(b) = self.store.enqueue("", &[to.full()], body.as_bytes(), "relay") {
+            self.queued_own.store(true, Ordering::SeqCst);
             let line = json!({"at": crate::audit::now(), "action": "bounce-queued", "id": b.id, "for": q.id, "domains": b.domains()});
             crate::audit::log(&line);
             let _ = crate::audit::append(&self.paths.audit_file(), &line);
@@ -694,6 +715,9 @@ impl Deliverer {
     pub fn run(&self, wake: Receiver<()>, stop: &AtomicBool, tick: Duration) {
         while !stop.load(Ordering::SeqCst) {
             self.run_once();
+            if self.queued_own.swap(false, Ordering::SeqCst) {
+                continue; // a DSN or a bounce notice just queued goes out now, not at the next tick
+            }
             let _ = wake.recv_timeout(tick);
             while wake.try_recv().is_ok() {}
         }

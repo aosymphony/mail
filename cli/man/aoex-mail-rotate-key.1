@@ -1,0 +1,73 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH aoex-mail-rotate-key 1  "aoex-mail-rotate-key " 
+.SH NAME
+aoex\-mail\-rotate\-key \- A new DKIM key for the sender domain under a new selector: its record to publish now, the switch to it after \-\-switch\-after hours, the old record removed after \-\-overlap hours more
+.SH SYNOPSIS
+\fBaoex\-mail\-rotate\-key\fR <\fB\-\-domain\fR> [\fB\-\-algorithm\fR] <\fB\-\-selector\fR> [\fB\-\-switch\-after\fR] [\fB\-\-overlap\fR] [\fB\-\-dry\-run\fR] [\fB\-\-output\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+A new DKIM key for the sender domain under a new selector: its record to publish now, the switch to it after \-\-switch\-after hours, the old record removed after \-\-overlap hours more.
+.PP
+The new key is generated and kept in safe (as `set delivery` does). Until the switch the old key signs, so the new record has time to spread; after it the new one signs and the old record stays for the overlap, so mail it signed still verifies; then `show dns` says `retire` and `apply dns` removes it through dnsm. \-\-algorithm ed25519 with no Ed25519 key yet adds one (a second signature, no switch to wait for). Audited. Exit 0; 3 refused (no DKIM signer for the domain, the selector in use).
+.SH OPTIONS
+.TP
+\fB\-\-domain\fR \fI<DOMAIN>\fR
+The signing domain (the delivery\*(Aqs \-\-dkim\-domain)
+.TP
+\fB\-\-algorithm\fR \fI<ALGORITHM>\fR [default: rsa]
+rsa (the default) or ed25519
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+rsa
+.IP \(bu 2
+ed25519
+.RE
+.TP
+\fB\-\-selector\fR \fI<SELECTOR>\fR
+The new selector (letters, digits, hyphens, dots)
+.TP
+\fB\-\-switch\-after\fR \fI<SWITCH_AFTER>\fR [default: 48]
+Hours until the new key signs (its record spreads meanwhile)
+.TP
+\fB\-\-overlap\fR \fI<OVERLAP>\fR [default: 168]
+Hours the old record stays after the switch
+.TP
+\fB\-\-dry\-run\fR [\fI<DRY_RUN>\fR] [default: false]
+true = say what the rotation would do, change nothing; false (the default) = rotate
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+true
+.IP \(bu 2
+false
+.RE
+.TP
+\fB\-\-output\fR \fI<OUTPUT>\fR [default: text]
+text for a person, json for a program, yaml
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+text
+.IP \(bu 2
+json
+.IP \(bu 2
+yaml
+.RE
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.SH EXTRA
+Examples:
+  aoex mail rotate key \-\-domain aomation.net \-\-selector ao2
+  aoex mail rotate key \-\-domain aomation.net \-\-algorithm ed25519 \-\-selector ed1
+  aoex mail rotate key \-\-domain aomation.net \-\-selector ao3 \-\-switch\-after 72 \-\-overlap 336 \-\-dry\-run true
