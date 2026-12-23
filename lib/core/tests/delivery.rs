@@ -129,7 +129,9 @@ fn a_permanent_refusal_and_a_null_mx_fail_and_a_bounce_notice_is_queued() {
     assert_eq!(failed.state, State::Failed);
     assert!(failed.rcpts.iter().all(|r| r.state == RcptState::Failed));
     assert!(failed.rcpts.iter().any(|r| r.error.contains("null MX")));
-    let bounce = all.iter().find(|m| m.id != q.id).expect("a bounce notice");
+    // two notices: the delivery status notification to the sender, the bounce notice to the operator
+    let bounce = all.iter().find(|m| m.id != q.id && m.rcpts.iter().any(|r| r.addr.contains("postmaster@example.net"))).expect("a bounce notice");
+    assert!(all.iter().any(|m| m.id != q.id && m.rcpts.iter().any(|r| r.addr.contains("noreply@example.org"))), "a DSN to the sender");
     assert_eq!(bounce.from, "", "a bounce has the null sender");
     let body = String::from_utf8(store.body(bounce).unwrap()).unwrap();
     assert!(body.contains(&q.id) && !body.contains("gone@"), "{body}");
