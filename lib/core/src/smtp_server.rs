@@ -144,7 +144,7 @@ pub fn session(stream: TcpStream, peer: SocketAddr, ctx: &Ctx) {
                             reply(&mut w, &format!("552 5.3.4 the message is larger than {max} octets"))
                         } else if sender.is_err() {
                             reply(&mut w, "553 5.1.7 the sender is no address")
-                        } else if sender.as_ref().ok().flatten().is_some_and(|a| a.needs_utf8()) && !env.smtputf8 {
+                        } else if sender.as_ref().ok().and_then(|a| a.as_ref()).is_some_and(|a| a.needs_utf8()) && !env.smtputf8 {
                             reply(&mut w, "553 5.6.7 a UTF-8 address needs MAIL FROM … SMTPUTF8")
                         } else {
                             from = Some(sender.ok().flatten().map(|a| a.full()).unwrap_or_default());

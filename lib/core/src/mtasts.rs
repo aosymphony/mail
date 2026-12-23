@@ -116,7 +116,7 @@ pub fn https_get(r: &Resolver, host: &str, port: u16, path: &str, extra_ca: &[ru
     let mut s = rustls::StreamOwned::new(conn, tcp);
     s.write_all(format!("GET {path} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: ao-mail\r\nAccept: text/plain\r\nConnection: close\r\n\r\n").as_bytes()).map_err(|e| format!("https://{host}{path}: {e}"))?;
     let mut buf = Vec::new();
-    let _ = s.by_ref().take(64 * 1024 + 8192).read_to_end(&mut buf).map_err(|e| format!("https://{host}{path}: {e}"));
+    let _ = std::io::Read::by_ref(&mut s).take(64 * 1024 + 8192).read_to_end(&mut buf).map_err(|e| format!("https://{host}{path}: {e}"));
     if buf.is_empty() {
         return Err(format!("https://{host}{path}: no answer (the certificate refused, or the connection closed)"));
     }
@@ -145,7 +145,7 @@ pub fn https_post(r: &Resolver, host: &str, port: u16, path: &str, ctype: &str, 
     req.extend_from_slice(body);
     s.write_all(&req).map_err(|e| format!("https://{host}{path}: {e}"))?;
     let mut buf = Vec::new();
-    let _ = s.by_ref().take(16 * 1024).read_to_end(&mut buf);
+    let _ = std::io::Read::by_ref(&mut s).take(16 * 1024).read_to_end(&mut buf);
     let text = String::from_utf8_lossy(&buf);
     text.split_whitespace().nth(1).and_then(|c| c.parse().ok()).ok_or_else(|| format!("https://{host}{path}: no HTTP answer"))
 }

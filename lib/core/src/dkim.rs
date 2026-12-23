@@ -73,7 +73,10 @@ impl Key {
 /// A key of `algorithm` (rsa | ed25519) from PKCS#8 DER or PEM.
 pub fn load_any(algorithm: &str, bytes: &[u8]) -> Result<Key, String> {
     match algorithm {
-        "ed25519" => signature::Ed25519KeyPair::from_pkcs8(&der_of(bytes)?).or_else(|_| signature::Ed25519KeyPair::from_pkcs8_maybe_unchecked(&der_of(bytes)?)).map(Key::Ed25519).map_err(|e| format!("the key is no Ed25519 PKCS#8 key: {e}")),
+        "ed25519" => {
+            let der = der_of(bytes)?;
+            signature::Ed25519KeyPair::from_pkcs8(&der).or_else(|_| signature::Ed25519KeyPair::from_pkcs8_maybe_unchecked(&der)).map(Key::Ed25519).map_err(|e| format!("the key is no Ed25519 PKCS#8 key: {e}"))
+        }
         _ => load(bytes).map(Key::Rsa),
     }
 }
