@@ -93,6 +93,14 @@ impl Paths {
     pub fn probe_file(&self) -> PathBuf {
         self.data_dir().join("probe-25.json")
     }
+    /// The MTA-STS policies fetched, one file per recipient domain.
+    pub fn mta_sts_dir(&self) -> PathBuf {
+        self.data_dir().join("mta-sts")
+    }
+    /// The TLS results per day and policy domain (TLS-RPT), and the reports sent.
+    pub fn tlsrpt_dir(&self) -> PathBuf {
+        self.data_dir().join("tlsrpt")
+    }
 }
 
 /// The settings, each from the process environment, else `mail.env`, else
@@ -132,6 +140,32 @@ pub struct Settings {
     /// More certificate authorities a verified TLS connection trusts (a
     /// smarthost with a private CA); empty = the public roots only.
     pub ca_file: Option<PathBuf>,
+    /// MTA-STS (RFC 8461) of the recipient domains looked up and enforced.
+    pub mta_sts: bool,
+    /// The HTTPS port of an MTA-STS policy host (443; another only for a test).
+    pub mta_sts_port: u16,
+    /// DANE (RFC 7672): TLSA records of an exchanger whose names the
+    /// resolver says are DNSSEC-validated (the AD bit) are enforced.
+    pub dane: bool,
+    /// TLS-RPT (RFC 8460): the daily report of the TLS sessions to a domain
+    /// that publishes `_smtp._tls` with a mailto: address is sent to it.
+    pub tlsrpt: bool,
+    /// The organisation the TLS reports name.
+    pub tlsrpt_org: String,
+    /// The first pause (seconds) of a domain that throttles (421, or 4xx
+    /// naming a rate); it doubles to an hour while the throttling goes on.
+    pub shaping_pause: u64,
+    /// Delivery status notifications to the envelope sender (RFC 3464);
+    /// the operators' notice (mail.bounce.to) is kept beside them.
+    pub dsn_to_sender: bool,
+    /// A delay notice to the sender after a message waited this long (seconds).
+    pub dsn_delay_after: u64,
+    /// The `rua=` address of the DMARC record `apply dns` writes (aggregate
+    /// reports); empty = no rua (no mailbox receives them).
+    pub dmarc_rua: String,
+    /// The `rua=` address of the sender domain's `_smtp._tls` record
+    /// (reports about mail to it); empty = no such record.
+    pub tlsrpt_rua: String,
 }
 
 impl Settings {
@@ -225,7 +259,48 @@ impl Settings {
             v if ["none", "quarantine", "reject"].contains(&v.as_str()) => v,
             v => return Err(format!("mail.dns.dmarc-policy {v}: none, quarantine or reject")),
         };
+        let on_off = |k: &str, d: bool, what: &str| -> Result<bool, String> {
+            match get(k).to_ascii_lowercase().as_str() {
+                "" => Ok(d),
+                "on" | "true" | "yes" => Ok(true),
+                "off" | "false" | "no" => Ok(false),
+                v => Err(format!("{what} {v}: on or off")),
+            }
+        };
+        let mta_sts = on_off("AO_MAIL_MTA_STS", true, "mail.mta-sts")?;
+        let mta_sts_port = num("AO_MAIL_MTA_STS_PORT", 443, "mail.mta-sts.port")? as u16;
+        let dane = on_off("AO_MAIL_DANE", true, "mail.dane")?;
+        let tlsrpt = on_off("AO_MAIL_TLSRPT", true, "mail.tlsrpt")?;
+        let tlsrpt_org = match get("AO_MAIL_TLSRPT_ORG") {
+            v if v.is_empty() => helo.clone(),
+            v => v,
+        };
+        let shaping_pause = num("AO_MAIL_SHAPING_PAUSE", 300, "mail.shaping.pause")?.clamp(10, 3600);
+        let dsn_to_sender = on_off("AO_MAIL_DSN_TO_SENDER", true, "mail.dsn.to-sender")?;
+        let dsn_delay_after = num("AO_MAIL_DSN_DELAY_AFTER", 14_400, "mail.dsn.delay-after")?;
+        let rua = |k: &str, what: &str| -> Result<String, String> {
+            match get(k) {
+                v if v.is_empty() => Ok(String::new()),
+                v => {
+                    let a = v.trim_start_matches("mailto:");
+                    crate::addr::Addr::parse(a).map_err(|e| format!("{what} {v}: {e}"))?;
+                    Ok(a.to_string())
+                }
+            }
+        };
+        let dmarc_rua = rua("AO_MAIL_DNS_DMARC_RUA", "mail.dns.dmarc-rua")?;
+        let tlsrpt_rua = rua("AO_MAIL_DNS_TLSRPT_RUA", "mail.dns.tlsrpt-rua")?;
         Ok(Settings {
+            mta_sts,
+            mta_sts_port,
+            dane,
+            tlsrpt,
+            tlsrpt_org,
+            shaping_pause,
+            dsn_to_sender,
+            dsn_delay_after,
+            dmarc_rua,
+            tlsrpt_rua,
             dmarc_policy,
             config_file,
             listen,
@@ -405,6 +480,82 @@ pub struct Smarthost {
     /// `safe://…` — resolved at send time, never stored as a value.
     #[serde(default)]
     pub password_ref: String,
+    /// Messages per minute through this smarthost (the provider's own
+    /// limit; the rest wait for the next minute); 0 = no limit.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub rate_per_minute: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
+impl Smarthost {
+    /// The smarthost as a line says it: `host:port`.
+    pub fn at(&self) -> String {
+        format!("{}:{}", self.host, self.port)
+    }
+
+    /// The rules a smarthost keeps.
+    pub fn check(&self) -> Result<(), String> {
+        if self.host.trim().is_empty() {
+            return Err("a smarthost's host is empty".into());
+        }
+        if self.starttls && self.ssl {
+            return Err("a smarthost: starttls and ssl exclude each other".into());
+        }
+        if !self.password_ref.is_empty() && !fndn_prim::secret::is_safe_ref(&self.password_ref) {
+            return Err("a smarthost's password is named by a safe:// reference only (safe://<store>/<path>#<key>)".into());
+        }
+        if !self.password_ref.is_empty() && self.smtp_user.is_empty() {
+            return Err("a smarthost: a password without a login (smtp_user)".into());
+        }
+        Ok(())
+    }
+}
+
+/// A ROUTE: mail to one recipient domain (`example.org`) — or to every
+/// domain below one (`.example.org`) — goes its own way: direct, or
+/// through its own smarthost (none named = the delivery's smarthosts).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Route {
+    pub domain: String,
+    pub mode: Mode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<Smarthost>,
+}
+
+impl Route {
+    /// Does the route take mail to `domain`?
+    pub fn takes(&self, domain: &str) -> bool {
+        match self.domain.strip_prefix('.') {
+            Some(parent) => domain.ends_with(&self.domain) && domain.len() > parent.len(),
+            None => domain == self.domain,
+        }
+    }
+}
+
+/// A DKIM key retired by `aoex mail rotate key`: it signs until
+/// `switch_at` (the new key's record has had time to spread), its record
+/// stays published until `retire_at` (mail signed with it still verifies),
+/// then `apply dns` removes the record.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Rotation {
+    /// rsa | ed25519
+    pub algorithm: String,
+    pub old_selector: String,
+    #[serde(default)]
+    pub old_key_ref: String,
+    /// The old key's TXT value (public), to remove exactly that record.
+    pub old_record: String,
+    pub new_selector: String,
+    pub switch_at: u64,
+    pub retire_at: u64,
 }
 
 fn default_submission_port() -> u16 {
@@ -452,6 +603,36 @@ pub struct Dkim {
     /// the relay generated under `$AO_DATA/mail/dkim/`.
     #[serde(default)]
     pub key_ref: String,
+    /// The Ed25519 signer beside the RSA one (RFC 8463, a second
+    /// signature); empty = RSA only.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub ed25519_selector: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub ed25519_key_ref: String,
+    /// Keys being rotated out (`aoex mail rotate key`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rotations: Vec<Rotation>,
+}
+
+impl Dkim {
+    /// The signers in force at `t`: (algorithm, selector, key reference) —
+    /// a rotation's old key until its switch time.
+    pub fn signers(&self, t: u64) -> Vec<(String, String, String)> {
+        let mut out = Vec::new();
+        if self.domain.is_empty() {
+            return out;
+        }
+        for (alg, sel, kref) in [("rsa", &self.selector, &self.key_ref), ("ed25519", &self.ed25519_selector, &self.ed25519_key_ref)] {
+            if sel.is_empty() {
+                continue;
+            }
+            match self.rotations.iter().find(|r| r.algorithm == alg && r.new_selector == *sel && t < r.switch_at) {
+                Some(r) => out.push((alg.to_string(), r.old_selector.clone(), r.old_key_ref.clone())),
+                None => out.push((alg.to_string(), sel.clone(), kref.clone())),
+            }
+        }
+        out
+    }
 }
 
 /// The delivery file.
@@ -466,9 +647,30 @@ pub struct Delivery {
     pub direct: Direct,
     #[serde(default)]
     pub dkim: Dkim,
+    /// Further smarthosts, tried in order when the one before does not
+    /// answer or answers 4xx for the whole message (failover).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fallbacks: Vec<Smarthost>,
+    /// Provider mode: when every smarthost failed for now, deliver directly
+    /// (the recipients' exchangers) instead of waiting.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub fallback_direct: bool,
+    /// Routes per recipient domain (`aoex mail set route`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub routes: Vec<Route>,
 }
 
 impl Delivery {
+    /// The route that takes mail to `domain` (an exact one before a parent's).
+    pub fn route_for(&self, domain: &str) -> Option<&Route> {
+        self.routes.iter().find(|r| r.domain == domain).or_else(|| self.routes.iter().filter(|r| r.takes(domain)).max_by_key(|r| r.domain.len()))
+    }
+
+    /// The smarthosts of provider mode in order: the provider, then the fallbacks.
+    pub fn smarthosts(&self) -> Vec<Smarthost> {
+        self.provider.iter().cloned().chain(self.fallbacks.iter().cloned()).collect()
+    }
+
     /// The delivery file at `path`; none there = the default (provider mode,
     /// no smarthost yet: nothing leaves until `aoex mail set delivery`).
     pub fn load(path: &Path) -> Result<Delivery, String> {
@@ -503,6 +705,27 @@ impl Delivery {
             }
             if !p.password_ref.is_empty() && p.smtp_user.is_empty() {
                 return Err("the provider: a password without a login (smtp_user)".into());
+            }
+        }
+        for f in &self.fallbacks {
+            f.check()?;
+        }
+        for r in &self.routes {
+            crate::addr::check_domain(r.domain.trim_start_matches('.')).map_err(|e| format!("route {}: {e}", r.domain))?;
+            if let Some(p) = &r.provider {
+                p.check().map_err(|e| format!("route {}: {e}", r.domain))?;
+            }
+            if r.mode == Mode::Provider && r.provider.is_none() && self.provider.is_none() {
+                return Err(format!("route {}: provider mode without a smarthost of its own needs the delivery's provider", r.domain));
+            }
+        }
+        let sel_ok = |s: &str| s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.');
+        if !self.dkim.ed25519_selector.is_empty() {
+            if self.dkim.domain.is_empty() {
+                return Err("an Ed25519 DKIM selector needs the DKIM domain".into());
+            }
+            if !sel_ok(&self.dkim.ed25519_selector) || self.dkim.ed25519_selector == self.dkim.selector {
+                return Err("the Ed25519 selector is letters, digits, hyphens and dots, and not the RSA selector".into());
             }
         }
         if self.direct.rate_per_domain == Some(0) {
@@ -577,7 +800,7 @@ mod tests {
     fn a_provider_password_is_a_safe_reference_only() {
         let mut d = Delivery {
             mode: Mode::Provider,
-            provider: Some(Smarthost { name: "smtp".into(), host: "smtp.example.org".into(), port: 587, starttls: true, ssl: false, smtp_user: "u".into(), password_ref: "hunter2".into() }),
+            provider: Some(Smarthost { name: "smtp".into(), host: "smtp.example.org".into(), port: 587, starttls: true, ssl: false, smtp_user: "u".into(), password_ref: "hunter2".into(), ..Default::default() }),
             ..Default::default()
         };
         assert!(d.check().unwrap_err().contains("safe://"));

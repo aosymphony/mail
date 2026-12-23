@@ -7,6 +7,10 @@
 //! `$AO_DATA/mail/dkim/` while safe is unavailable) or named by reference; its public half
 //! is the TXT record `<selector>._domainkey.<domain>` (`aoex mail show dns`).
 //! The crypto is aws-lc-rs, the provider of the fleet's TLS.
+//!
+//! Beside RSA, `ed25519-sha256` (RFC 8463): a second signature by an
+//! Ed25519 key under its own selector (`k=ed25519`, the raw 32-byte public
+//! key in `p=`) — receivers that know Ed25519 check it, the others the RSA one.
 
 use aws_lc_rs::encoding::AsDer;
 use aws_lc_rs::rsa::{KeyPair, KeySize};
@@ -29,16 +33,65 @@ pub fn generate(bits: u32) -> Result<Vec<u8>, String> {
     Ok(k.as_der().map_err(|_| "the key could not be encoded".to_string())?.as_ref().to_vec())
 }
 
-/// A key from PKCS#8 DER or its PEM (`-----BEGIN PRIVATE KEY-----`).
-pub fn load(bytes: &[u8]) -> Result<KeyPair, String> {
-    let der = match std::str::from_utf8(bytes) {
+/// A new Ed25519 key: its PKCS#8 DER.
+pub fn generate_ed25519() -> Result<Vec<u8>, String> {
+    let d = signature::Ed25519KeyPair::generate_pkcs8(&aws_lc_rs::rand::SystemRandom::new()).map_err(|_| "the Ed25519 key could not be generated".to_string())?;
+    Ok(d.as_ref().to_vec())
+}
+
+fn der_of(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    Ok(match std::str::from_utf8(bytes) {
         Ok(t) if t.contains("-----BEGIN") => {
             let b: String = t.lines().filter(|l| !l.starts_with("-----")).collect::<Vec<_>>().join("");
             B64.decode(b.trim()).map_err(|_| "the key's PEM is not base64".to_string())?
         }
         _ => bytes.to_vec(),
-    };
-    KeyPair::from_pkcs8(&der).map_err(|e| format!("the key is no RSA PKCS#8 key: {e}"))
+    })
+}
+
+/// A key from PKCS#8 DER or its PEM (`-----BEGIN PRIVATE KEY-----`).
+pub fn load(bytes: &[u8]) -> Result<KeyPair, String> {
+    KeyPair::from_pkcs8(&der_of(bytes)?).map_err(|e| format!("the key is no RSA PKCS#8 key: {e}"))
+}
+
+/// A signing key of either algorithm.
+pub enum Key {
+    Rsa(KeyPair),
+    Ed25519(signature::Ed25519KeyPair),
+}
+
+impl Key {
+    /// `rsa` or `ed25519`.
+    pub fn algorithm(&self) -> &'static str {
+        match self {
+            Key::Rsa(_) => "rsa",
+            Key::Ed25519(_) => "ed25519",
+        }
+    }
+}
+
+/// A key of `algorithm` (rsa | ed25519) from PKCS#8 DER or PEM.
+pub fn load_any(algorithm: &str, bytes: &[u8]) -> Result<Key, String> {
+    match algorithm {
+        "ed25519" => signature::Ed25519KeyPair::from_pkcs8(&der_of(bytes)?).or_else(|_| signature::Ed25519KeyPair::from_pkcs8_maybe_unchecked(&der_of(bytes)?)).map(Key::Ed25519).map_err(|e| format!("the key is no Ed25519 PKCS#8 key: {e}")),
+        _ => load(bytes).map(Key::Rsa),
+    }
+}
+
+/// A new key of `algorithm`: its PKCS#8 DER.
+pub fn generate_any(algorithm: &str, rsa_bits: u32) -> Result<Vec<u8>, String> {
+    match algorithm {
+        "ed25519" => generate_ed25519(),
+        _ => generate(rsa_bits),
+    }
+}
+
+/// The TXT record of either key.
+pub fn record_any(key: &Key) -> Result<String, String> {
+    match key {
+        Key::Rsa(k) => record(k),
+        Key::Ed25519(k) => Ok(format!("v=DKIM1; k=ed25519; p={}", B64.encode(k.public_key().as_ref()))),
+    }
 }
 
 /// PEM of a PKCS#8 DER key.
@@ -170,6 +223,28 @@ fn chosen(headers: &[(String, String)]) -> (Vec<String>, Vec<String>) {
 /// The `DKIM-Signature:` header (with its CRLF) for `message`, to put in
 /// front of it.
 pub fn sign(message: &[u8], domain: &str, selector: &str, key: &KeyPair, t: u64) -> Result<String, String> {
+    sign_with(message, domain, selector, &SignKey::Rsa(key), t)
+}
+
+/// The key a signature is made with (borrowed).
+pub enum SignKey<'a> {
+    Rsa(&'a KeyPair),
+    Ed25519(&'a signature::Ed25519KeyPair),
+}
+
+impl<'a> From<&'a Key> for SignKey<'a> {
+    fn from(k: &'a Key) -> Self {
+        match k {
+            Key::Rsa(k) => SignKey::Rsa(k),
+            Key::Ed25519(k) => SignKey::Ed25519(k),
+        }
+    }
+}
+
+/// The `DKIM-Signature:` header by either algorithm (`a=rsa-sha256` or
+/// `a=ed25519-sha256`: the Ed25519 signature over the SHA-256 hash of the
+/// signed data, RFC 8463 §3).
+pub fn sign_with(message: &[u8], domain: &str, selector: &str, key: &SignKey<'_>, t: u64) -> Result<String, String> {
     let m = crlf(message);
     let (headers, body) = split(&m);
     let (names, canon) = chosen(&headers);
@@ -177,12 +252,22 @@ pub fn sign(message: &[u8], domain: &str, selector: &str, key: &KeyPair, t: u64)
         return Err("a message without a From header is not signed".into());
     }
     let bh = B64.encode(aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, &relaxed_body(body)));
-    let value = format!(" v=1; a=rsa-sha256; c=relaxed/relaxed; d={domain}; s={selector};\r\n\tt={t}; h={};\r\n\tbh={bh};\r\n\tb=", names.join(":"));
+    let alg = match key {
+        SignKey::Rsa(_) => "rsa-sha256",
+        SignKey::Ed25519(_) => "ed25519-sha256",
+    };
+    let value = format!(" v=1; a={alg}; c=relaxed/relaxed; d={domain}; s={selector};\r\n\tt={t}; h={};\r\n\tbh={bh};\r\n\tb=", names.join(":"));
     let mut input = canon.concat();
     let sig_canon = relaxed_header("DKIM-Signature", &value);
     input.push_str(sig_canon.trim_end_matches("\r\n"));
-    let mut sig = vec![0u8; key.public_modulus_len()];
-    key.sign(&signature::RSA_PKCS1_SHA256, &aws_lc_rs::rand::SystemRandom::new(), input.as_bytes(), &mut sig).map_err(|_| "the signature could not be made".to_string())?;
+    let sig = match key {
+        SignKey::Rsa(key) => {
+            let mut sig = vec![0u8; key.public_modulus_len()];
+            key.sign(&signature::RSA_PKCS1_SHA256, &aws_lc_rs::rand::SystemRandom::new(), input.as_bytes(), &mut sig).map_err(|_| "the signature could not be made".to_string())?;
+            sig
+        }
+        SignKey::Ed25519(k) => k.sign(aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, input.as_bytes()).as_ref()).as_ref().to_vec(),
+    };
     let b = B64.encode(&sig);
     let folded: Vec<&str> = b.as_bytes().chunks(72).map(|c| std::str::from_utf8(c).unwrap_or_default()).collect();
     Ok(format!("DKIM-Signature:{value}{}\r\n", folded.join("\r\n\t ")))
@@ -191,9 +276,16 @@ pub fn sign(message: &[u8], domain: &str, selector: &str, key: &KeyPair, t: u64)
 /// Checks a signed message against the public key (SubjectPublicKeyInfo
 /// DER) — the relay's own check of what it signs, and the tests'.
 pub fn verify(message: &[u8], spki: &[u8]) -> Result<(), String> {
+    verify_alg(message, "rsa-sha256", spki)
+}
+
+/// Checks the signature of algorithm `alg` (`rsa-sha256`: `key` is the
+/// SubjectPublicKeyInfo DER; `ed25519-sha256`: the raw 32-byte key).
+pub fn verify_alg(message: &[u8], alg: &str, key: &[u8]) -> Result<(), String> {
     let m = crlf(message);
     let (headers, body) = split(&m);
-    let (_, sigv) = headers.iter().find(|(n, _)| n.trim().eq_ignore_ascii_case("dkim-signature")).ok_or("no DKIM-Signature")?;
+    let is_alg = |v: &str| v.replace("\r\n", "").split(';').any(|t| t.split_once('=').is_some_and(|(k, x)| k.trim() == "a" && x.trim() == alg));
+    let (_, sigv) = headers.iter().find(|(n, v)| n.trim().eq_ignore_ascii_case("dkim-signature") && is_alg(v)).ok_or_else(|| format!("no DKIM-Signature a={alg}"))?;
     let tags: Vec<(String, String)> =
         sigv.replace("\r\n", "").split(';').filter_map(|t| t.split_once('=')).map(|(k, v)| (k.trim().to_string(), v.chars().filter(|c| !c.is_whitespace()).collect())).collect();
     let tag = |k: &str| tags.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone()).unwrap_or_default();
@@ -223,7 +315,12 @@ pub fn verify(message: &[u8], spki: &[u8]) -> Result<(), String> {
         .join(";");
     input.push_str(relaxed_header("dkim-signature", &stripped).trim_end_matches("\r\n"));
     let sig = B64.decode(tag("b")).map_err(|_| "the signature is not base64")?;
-    signature::UnparsedPublicKey::new(&signature::RSA_PKCS1_2048_8192_SHA256, spki).verify(input.as_bytes(), &sig).map_err(|_| "the signature does not verify".to_string())
+    let ok = if alg == "ed25519-sha256" {
+        signature::UnparsedPublicKey::new(&signature::ED25519, key).verify(aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, input.as_bytes()).as_ref(), &sig)
+    } else {
+        signature::UnparsedPublicKey::new(&signature::RSA_PKCS1_2048_8192_SHA256, key).verify(input.as_bytes(), &sig)
+    };
+    ok.map_err(|_| "the signature does not verify".to_string())
 }
 
 /// The SubjectPublicKeyInfo DER of a key.
@@ -268,5 +365,27 @@ mod tests {
         assert!(verify(tampered.as_bytes(), &pubkey).unwrap_err().contains("does not verify"));
         assert!(record(&key).unwrap().starts_with("v=DKIM1; k=rsa; p=MII"));
         assert!(sign(b"To: x@example.net\r\n\r\nno from\r\n", "example.org", "s", &key, 1).is_err());
+    }
+
+    #[test]
+    fn ed25519_beside_rsa_two_signatures_each_verifies() {
+        let rsa = load_any("rsa", &generate(2048).unwrap()).unwrap();
+        let ed = load_any("ed25519", pem(&generate_ed25519().unwrap()).as_bytes()).unwrap();
+        assert_eq!((rsa.algorithm(), ed.algorithm()), ("rsa", "ed25519"));
+        let rec = record_any(&ed).unwrap();
+        assert!(rec.starts_with("v=DKIM1; k=ed25519; p="), "{rec}");
+        let raw = B64.decode(rec.rsplit("p=").next().unwrap()).unwrap();
+        assert_eq!(raw.len(), 32);
+        let h1 = sign_with(MSG, "example.org", "ao1", &(&rsa).into(), 1_765_000_000).unwrap();
+        let h2 = sign_with(MSG, "example.org", "ed1", &(&ed).into(), 1_765_000_000).unwrap();
+        assert!(h2.contains("a=ed25519-sha256;"), "{h2}");
+        let mut signed = h2.into_bytes();
+        signed.extend_from_slice(h1.as_bytes());
+        signed.extend_from_slice(MSG);
+        let Key::Rsa(k) = &rsa else { unreachable!() };
+        verify_alg(&signed, "rsa-sha256", &spki(k).unwrap()).unwrap();
+        verify_alg(&signed, "ed25519-sha256", &raw).unwrap();
+        let tampered = String::from_utf8(signed).unwrap().replace("Your   AO", "Our AO");
+        assert!(verify_alg(tampered.as_bytes(), "ed25519-sha256", &raw).is_err());
     }
 }

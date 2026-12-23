@@ -70,14 +70,21 @@ The rule and the table: ao `docs/md/commands.md`, "The command groups".
 | `test` | `delivery` | execute | a test mail, delivered now or through the running relay |
 | `retry` | `message` | execute | a waiting or failed message tried again now |
 | `drop` | `message` | execute | a message taken out of the queue |
-| `apply` | `dns` | execute | the missing records written through dnsm |
+| `apply` | `dns` | execute | the missing records written through dnsm, a retired DKIM record removed |
+| `set` | `route` | execute | a recipient domain's own way: direct or its own smarthost |
+| `delete` | `route` | execute | a route taken away |
+| `create` | `smarthost` | execute | a further smarthost after the provider (failover) |
+| `delete` | `smarthost` | execute | a further smarthost taken out of the order |
+| `show` | `routes` | execute | the order the relay tries, the routes |
+| `rotate` | `key` | execute | a new DKIM key under a new selector, the old one kept for the overlap |
+| `show` | `metrics` | execute | the delivery metrics the running relay serves |
 | `serve` | — | execute | the relay daemon (the unit ao-mail) |
 | `set` | `policy` | govern | a parameter policy of a command |
 | `get` | `policy` | govern | the stored policies |
 
 - Every command is **atomic**: one compiled command, one generated card in `specs/run/wf/atomic/`.
 - `show` changes nothing; `test delivery` sends one mail (it is the probe of the delivery path).
-- `set delivery` and `delete message` are dry runs when `--dry-run` is given (`delete message` unless `--dry-run false`); `apply dns` is dnsm's dry run unless `--dry-run false`.
+- `set delivery`, `set route`, `create smarthost` and `rotate key` are dry runs when `--dry-run` is given; `delete message`, `delete route` and `delete smarthost` unless `--dry-run false`; `apply dns` is dnsm's dry run unless `--dry-run false`.
 - Every command takes `--output text | json | yaml` where it prints a result (default text).
 - Exit: 0 · 1 not delivered, the relay not ready · 2 usage · 3 refused (an argument, the delivery file, a message not there, the relay refusing).
 - Every change is a line of the audit `$AO_DATA/mail/audit.jsonl` (domains and counts only).
@@ -85,7 +92,7 @@ The rule and the table: ao `docs/md/commands.md`, "The command groups".
 ## set delivery
 
 ```sh
-aoex mail set delivery --mode direct|provider [--provider mailersend|smtp] [--host H] [--port P] [--starttls true|false] [--ssl true|false] [--smtp-user U] [--password-ref safe://…] [--tls opportunistic|required] [--rate-per-domain N] [--dkim-domain D] [--dkim-selector S] [--dkim-key-ref R] [--dry-run] [--output …]
+aoex mail set delivery --mode direct|provider [--provider mailersend|smtp] [--host H] [--port P] [--starttls true|false] [--ssl true|false] [--smtp-user U] [--password-ref safe://…] [--rate-per-minute N] [--fallback-direct true|false] [--tls opportunistic|required] [--rate-per-domain N] [--dkim-domain D] [--dkim-selector S] [--dkim-key-ref R] [--dkim-ed25519-selector S] [--dkim-ed25519-key-ref R] [--dry-run] [--output …]
 ```
 
 - `--mode` is a must: `direct` (the recipients' exchangers) or `provider` (a smarthost).
@@ -95,7 +102,54 @@ aoex mail set delivery --mode direct|provider [--provider mailersend|smtp] [--ho
 - `--dkim-domain` names the signer; `--dkim-selector` defaults to the setting `mail.dkim.selector` (ao1); without `--dkim-key-ref` an RSA key (2048 bits by default, setting `mail.dkim.key-bits`) is generated and stored in safe at `<mail.dkim.store>/<domain>/<selector>#private_key` (`safe://bao/kv/ao/mail/dkim` by default; the one already there is kept).
 - Safe unavailable: the key goes to `$AO_DATA/mail/dkim/<domain>.<selector>.pem` (0600) with MAIL1014W; `set delivery` again moves it into safe and removes the file.
 - `--mode direct` probes outbound port 25 (an exchanger of `mail.direct.probe-domain`, aomation.de by default: connect, EHLO, QUIT — never a message), stores the result for `show status`, checks PTR and SPF, and warns MAIL1015W naming what is missing.
+- `--dkim-ed25519-selector` adds a second signature by an Ed25519 key (RFC 8463), generated and kept in safe like the RSA one (or `--dkim-ed25519-key-ref`).
+- Provider mode: `--rate-per-minute` is the smarthost's own limit (0 = none); `--fallback-direct true` delivers directly when every smarthost failed for now.
+- The routes, the further smarthosts and a running DKIM rotation of the same domain are kept: they have their own commands.
 - Writes `$AO_HOME/config/mail/mail.yaml` (0640); the running relay reads it at its next delivery.
+
+## set route · delete route
+
+```sh
+aoex mail set route --domain D|.D --mode direct|provider [--provider mailersend|smtp] [--host H] [--port P] [--starttls true|false] [--ssl true|false] [--smtp-user U] [--password-ref safe://…] [--dry-run] [--output …]
+aoex mail delete route --domain D [--dry-run true|false]
+```
+
+- A route sends the mail to one recipient domain (`example.org`) or to every domain below one (`.example.org`) its own way, whatever the mode: `direct`, or `provider` through its own smarthost (`--host`/`--provider`) or the delivery's smarthosts.
+- An exact route wins over a parent's; a route replaces the domain's route of before (MAIL1018I).
+- `delete route` is a dry run unless `--dry-run false`; a route not there: MAIL1020E, exit 3.
+
+## create smarthost · delete smarthost · show routes
+
+```sh
+aoex mail create smarthost [--provider mailersend|smtp] [--host H] [--port P] [--starttls true|false] [--ssl true|false] [--smtp-user U] [--password-ref safe://…] [--rate-per-minute N] [--dry-run] [--output …]
+aoex mail delete smarthost --host H [--port P] [--dry-run true|false]
+aoex mail show routes [--output …]
+```
+
+- The further smarthosts are tried in order after the provider when one does not answer or answers 4xx for the whole message (audit `failover`); a 5xx stops the order.
+- The same host and port twice is refused (exit 3); `delete smarthost` removes further smarthosts only (the provider is `set delivery`'s).
+- `show routes`: the order (1. the provider, 2. … the further smarthosts, last `direct` when `--fallback-direct true`), and the routes.
+
+## rotate key
+
+```sh
+aoex mail rotate key --domain D --selector S [--algorithm rsa|ed25519] [--switch-after HOURS] [--overlap HOURS] [--dry-run] [--output …]
+```
+
+- A new key under a new selector, generated and kept in safe: its record is to be published now (`show dns`: `dkim` or `dkim-ed25519`, `apply dns`).
+- The old key signs until `--switch-after` hours (48) have passed, then the new one; the old record stays `--overlap` hours (168) more (`show dns`: `dkim-old`), then `show dns` says `retire` (`dkim-retired`) and `apply dns --dry-run false` removes it through `aoex dnsm delete record`.
+- `--algorithm ed25519` with no Ed25519 key yet adds one (the second signature at once, no switch).
+- Refused (exit 3): a domain without a DKIM signer, a selector in use, a second rotation of the same algorithm before the first one's switch.
+
+## show metrics
+
+```sh
+aoex mail show metrics
+```
+
+- The running relay's `/metrics` on `mail.health.listen`: Prometheus text 0.0.4 — `ao_mail_queue_messages{state}`, `ao_mail_queue_oldest_seconds`, `ao_mail_submitted_total`, `ao_mail_attempts_total{outcome,mode,domain}`, `ao_mail_tls_total{result,policy}`, `ao_mail_throttled_total{domain}`.
+- obsv and moni scrape the same address; no address, local part or subject is in it; domains past 200 are `other`.
+- Exit 1 when the relay does not answer (MAIL1024E).
 
 ## show delivery
 
@@ -123,7 +177,8 @@ aoex mail show dns --domain D [--output …]
 
 - `--domain` is a must: the sender domain.
 - One row per record: KIND, NAME, TYPE, STATE (present, missing, differs, by hand), VALUE, and the published value when it differs.
-- The values come from the delivery file: the DKIM key's public half, the SPF of the mode, DMARC `p=quarantine` by default (setting `mail.dns.dmarc-policy`).
+- The values come from the delivery file: the DKIM key's public half, the SPF of the mode, DMARC `p=quarantine` by default (setting `mail.dns.dmarc-policy`) with `rua=mailto:` when `mail.dns.dmarc-rua` names a mailbox.
+- Further rows: `dkim-ed25519` (the Ed25519 key), `dkim-old` and `dkim-retired` (a rotation: kept, then `retire` while published), `tlsrpt` (`_smtp._tls.<domain>`, writable when `mail.dns.tlsrpt-rua` names a mailbox).
 
 ## show status
 
@@ -173,7 +228,8 @@ aoex mail delete message --id ID [--dry-run true|false] [--output …]
 aoex mail apply dns --domain D [--zone Z] [--changes-approval ID] [--dry-run true|false] [--output …]
 ```
 
-- Per missing writable record (dkim, spf, dmarc): `aoex dnsm create record --zone Z --name <name>. --type TXT --value V`, as dnsm's dry run unless `--dry-run false`.
+- Per missing writable record (dkim, dkim-ed25519, spf, dmarc, tlsrpt): `aoex dnsm create record --zone Z --name <name>. --type TXT --value V`, as dnsm's dry run unless `--dry-run false`.
+- Per `retire` record (a rotated-out DKIM key past its overlap): `aoex dnsm delete record` with its exact value; once removed, the rotation leaves the delivery file.
 - `--zone` defaults to the domain; `--changes-approval` is passed to dnsm for a production zone.
 - A record that differs is not written (MAIL1011W): a person decides; provider-dkim and ptr are by hand.
 - `AO_MAIL_DNSM_AOEX` names the program (default `aoex`).

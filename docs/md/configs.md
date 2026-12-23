@@ -19,6 +19,8 @@ topic: configs
 | `$AO_DATA/mail/dkim/<domain>.<selector>.pem` | the DKIM private key's fallback (0600), only while safe is unavailable | `aoex mail set delivery` |
 | `$AO_DATA/mail/audit.jsonl` | the audit (0600, hash-chained): ids, domains, counts, outcomes | the relay and the commands |
 | `$AO_DATA/mail/state.json` | the relay's last delivery and its start, for `show status` | the relay |
+| `$AO_DATA/mail/mta-sts/<domain>.json` | a recipient domain's MTA-STS policy, cached for its max_age | the relay |
+| `$AO_DATA/mail/tlsrpt/<YYYY-MM-DD>.json` · `<day>.sent` | the day's TLS results per recipient domain; the mark that its reports went | the relay |
 
 ## mail.yaml
 
@@ -35,6 +37,19 @@ provider:
 direct:              # optional: without it the settings mail.direct.tls and mail.direct.rate-per-domain hold
   tls: required
   rate_per_domain: 10
+fallbacks:           # optional: further smarthosts in order (`aoex mail create smarthost`)
+  - name: smtp
+    host: smtp2.example.net
+    port: 587
+    starttls: true
+    ssl: false
+    smtp_user: relay
+    password_ref: safe://bao/kv/ao/mail/smtp2#password
+    rate_per_minute: 60
+fallback_direct: false   # true: direct when every smarthost failed for now
+routes:              # optional: a recipient domain's own way (`aoex mail set route`)
+  - domain: aomation.de
+    mode: direct
 dkim:
   domain: aomation.net
   selector: ao1
@@ -69,6 +84,16 @@ dkim:
 | `mail.direct.mx-port` | `AO_MAIL_DIRECT_MX_PORT` | `25` | the exchangers' port |
 | `mail.dns.resolver` | `AO_MAIL_DNS_RESOLVER` | /etc/resolv.conf | the DNS servers of the MX lookup |
 | `mail.tls.ca-file` | `AO_MAIL_TLS_CA_FILE` | empty (public roots) | extra trusted certificate authorities |
+| `mail.mta-sts` | `AO_MAIL_MTA_STS` | `on` | recipient domains' MTA-STS policies looked up and enforced |
+| `mail.mta-sts.port` | `AO_MAIL_MTA_STS_PORT` | `443` | the policy host's HTTPS port (another only for a test) |
+| `mail.dane` | `AO_MAIL_DANE` | `on` | DANE: TLSA records enforced when the resolver says they are validated (AD bit) |
+| `mail.tlsrpt` | `AO_MAIL_TLSRPT` | `on` | the daily TLS reports to recipient domains that publish `_smtp._tls` (mailto: by mail, https: by POST) |
+| `mail.tlsrpt.org` | `AO_MAIL_TLSRPT_ORG` | the HELO name | the organisation the TLS reports name |
+| `mail.shaping.pause` | `AO_MAIL_SHAPING_PAUSE` | `300` | the first pause of a throttling domain in seconds; it doubles to an hour |
+| `mail.dsn.to-sender` | `AO_MAIL_DSN_TO_SENDER` | `on` | delivery status notifications to the envelope sender |
+| `mail.dsn.delay-after` | `AO_MAIL_DSN_DELAY_AFTER` | `14400` | seconds after which a waiting message brings its sender one delay notice |
+| `mail.dns.dmarc-rua` | `AO_MAIL_DNS_DMARC_RUA` | empty (no rua) | the mailbox the DMARC record names for aggregate reports |
+| `mail.dns.tlsrpt-rua` | `AO_MAIL_DNS_TLSRPT_RUA` | empty (no record) | the mailbox the sender domain's `_smtp._tls` record names |
 
 - The catalogue is `specs/configs/settings.yaml`; `aoex cfgs help mail` shows it.
 - The relay reads the settings at its start: restart `ao-mail.service` after a change.

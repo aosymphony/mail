@@ -19,6 +19,10 @@ pub struct Got {
     pub data: Vec<u8>,
     pub tls: bool,
     pub login: Option<String>,
+    /// MAIL FROM's parameters as sent.
+    pub mail_params: String,
+    /// RCPT TO's parameters, per taken recipient.
+    pub rcpt_params: Vec<String>,
 }
 
 /// The answer the sink gives a recipient (`None` = 250).
@@ -33,6 +37,10 @@ pub struct Rules {
     pub login: Option<(String, String)>,
     /// The answer to a recipient (`None` = 250).
     pub rcpt: Option<RcptRule>,
+    /// Further EHLO keywords (SMTPUTF8, DSN, REQUIRETLS).
+    pub ext: Vec<String>,
+    /// Another greeting than 220 (`421 … busy`): the session ends after it.
+    pub greet: Option<String>,
 }
 
 /// A running sink.
@@ -109,8 +117,13 @@ fn session(tcp: TcpStream, rules: &Rules, got: &Mutex<Vec<Got>>) -> std::io::Res
         r.get_mut().write_all(format!("{l}\r\n").as_bytes())?;
         r.get_mut().flush()
     };
+    if let Some(g) = &rules.greet {
+        say(&mut r, g)?;
+        return Ok(());
+    }
     say(&mut r, "220 sink.test ESMTP")?;
     let (mut tls, mut login, mut from, mut rcpts) = (false, None::<String>, String::new(), Vec::<String>::new());
+    let (mut mail_params, mut rcpt_params) = (String::new(), Vec::<String>::new());
     loop {
         let mut line = String::new();
         if r.read_line(&mut line)? == 0 {
@@ -125,6 +138,9 @@ fn session(tcp: TcpStream, rules: &Rules, got: &Mutex<Vec<Got>>) -> std::io::Res
             }
             if rules.login.is_some() && tls {
                 ext.push("250-AUTH PLAIN LOGIN".into());
+            }
+            for k in &rules.ext {
+                ext.push(format!("250-{k}"));
             }
             ext.push("250 8BITMIME".into());
             say(&mut r, &ext.join("\r\n"))?;
@@ -151,7 +167,9 @@ fn session(tcp: TcpStream, rules: &Rules, got: &Mutex<Vec<Got>>) -> std::io::Res
                 continue;
             }
             from = line[10..].trim().trim_start_matches('<').split('>').next().unwrap_or("").to_string();
+            mail_params = line[10..].split_once('>').map(|(_, p)| p.trim().to_string()).unwrap_or_default();
             rcpts.clear();
+            rcpt_params.clear();
             say(&mut r, "250 ok")?;
         } else if up.starts_with("RCPT TO:") {
             let a = line[8..].trim().trim_start_matches('<').split('>').next().unwrap_or("").to_string();
@@ -159,6 +177,7 @@ fn session(tcp: TcpStream, rules: &Rules, got: &Mutex<Vec<Got>>) -> std::io::Res
                 Some(answer) => say(&mut r, &answer)?,
                 None => {
                     rcpts.push(a);
+                    rcpt_params.push(line[8..].split_once('>').map(|(_, p)| p.trim().to_string()).unwrap_or_default());
                     say(&mut r, "250 ok")?;
                 }
             }
@@ -175,7 +194,7 @@ fn session(tcp: TcpStream, rules: &Rules, got: &Mutex<Vec<Got>>) -> std::io::Res
                 }
                 data.extend_from_slice(if l.starts_with(b"..") { &l[1..] } else { &l });
             }
-            got.lock().unwrap().push(Got { from: from.clone(), rcpts: std::mem::take(&mut rcpts), data, tls, login: login.clone() });
+            got.lock().unwrap().push(Got { from: from.clone(), rcpts: std::mem::take(&mut rcpts), data, tls, login: login.clone(), mail_params: mail_params.clone(), rcpt_params: std::mem::take(&mut rcpt_params) });
             say(&mut r, "250 2.0.0 taken")?;
         } else if up == "QUIT" {
             say(&mut r, "221 bye")?;
@@ -206,4 +225,32 @@ pub fn server_config(cert_pem: &std::path::Path, key_pem: &std::path::Path) -> A
     let certs: Vec<_> = rustls::pki_types::CertificateDer::pem_file_iter(cert_pem).unwrap().map(|c| c.unwrap()).collect();
     let key = rustls::pki_types::PrivateKeyDer::from_pem_file(key_pem).unwrap();
     Arc::new(rustls::ServerConfig::builder_with_provider(fndn_tls::provider()).with_safe_default_protocol_versions().unwrap().with_no_client_auth().with_single_cert(certs, key).unwrap())
+}
+
+/// A THROW-AWAY HTTPS SERVER (an MTA-STS policy host's stand-in): every GET
+/// is answered 200 `text/plain` with `body`; the connection closes.
+pub fn https_standin(tls: Arc<rustls::ServerConfig>, body: String) -> SocketAddr {
+    let l = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
+    let addr = l.local_addr().unwrap();
+    std::thread::spawn(move || {
+        for s in l.incoming().flatten() {
+            let (tls, body) = (tls.clone(), body.clone());
+            std::thread::spawn(move || {
+                let Ok(conn) = rustls::ServerConnection::new(tls) else { return };
+                let mut t = rustls::StreamOwned::new(conn, s);
+                let mut req = Vec::new();
+                let mut b = [0u8; 1024];
+                while !req.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match t.read(&mut b) {
+                        Ok(0) | Err(_) => return,
+                        Ok(n) => req.extend_from_slice(&b[..n]),
+                    }
+                }
+                let _ = t.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes());
+                t.conn.send_close_notify();
+                let _ = t.flush();
+            });
+        }
+    });
+    addr
 }

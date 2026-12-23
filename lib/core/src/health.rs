@@ -16,6 +16,9 @@
 //!   than an hour or a message failed; the value is the messages queued;
 //! - `delivery:provider` (dependencies, optional) — in provider mode the
 //!   smarthost greets and answers EHLO (TLS from the first byte: not asked).
+//!
+//! Beside the contract, `GET /metrics` on the same listener: the delivery
+//! metrics in the Prometheus text format (obsv and moni scrape it).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -108,11 +111,35 @@ pub fn http_get(url: &str, timeout: Duration) -> Result<(u16, String), String> {
     fndn_health::checks::http_get(url, timeout).map(|a| (a.code, a.body))
 }
 
-/// Starts the listener when the setting (or the default) names an address.
-pub fn start(settings: &Settings, reg: Registry) {
+/// The queue's numbers as the metrics say them: queued, deferred, failed, the oldest waiting age.
+pub fn queue_gauges(store: &Store) -> Option<(usize, usize, usize, u64)> {
+    let all = store.list().ok()?;
+    let t = now();
+    let n = |s: State| all.iter().filter(|q| q.state == s).count();
+    let oldest = all.iter().filter(|q| q.state != State::Failed).map(|q| t.saturating_sub(q.received)).max().unwrap_or(0);
+    Some((n(State::Queued), n(State::Deferred), n(State::Failed), oldest))
+}
+
+/// The further path of the health listener: `GET /metrics` — the delivery
+/// metrics in the Prometheus text format ([`crate::metrics`]).
+pub fn metrics_path(store: Store) -> fndn_health::listener::Extra {
+    Arc::new(move |method: &str, path: &str| match (method, path.split('?').next().unwrap_or("")) {
+        ("GET" | "HEAD", "/metrics") => Some(fndn_health::listener::Answer {
+            code: 200,
+            content_type: "text/plain; version=0.0.4; charset=utf-8".into(),
+            body: crate::metrics::GLOBAL.render(queue_gauges(&store)),
+        }),
+        _ => None,
+    })
+}
+
+/// Starts the listener when the setting (or the default) names an address:
+/// the health contract and `/metrics`.
+pub fn start(settings: &Settings, reg: Registry, store: Store) {
     let Some(addr) = settings.health_listen.clone() else { return };
-    match fndn_health::listener::spawn(&addr, Arc::new(reg)) {
-        Ok(h) => eprintln!("aoex-mail serve: health on http://{}/health (mail.health.listen)", h.addr),
+    let bound = std::net::TcpListener::bind(&addr).and_then(|l| fndn_health::listener::spawn_on_with(l, Arc::new(reg), metrics_path(store)));
+    match bound {
+        Ok(h) => eprintln!("aoex-mail serve: health on http://{0}/health, metrics on http://{0}/metrics (mail.health.listen)", h.addr),
         Err(e) => eprintln!("aoex-mail serve: no health listener on {addr}: {e} (mail.health.listen; the relay runs on)"),
     }
 }
@@ -151,6 +178,18 @@ mod tests {
         assert_eq!(provider_observation(Some(Err("refused".into()))).status, Status::Fail);
         assert_eq!(ehlo_observation(Ok("250 x".into())).status, Status::Pass);
         assert_eq!(ehlo_observation(Err("x".into())).status, Status::Fail);
+    }
+
+    #[test]
+    fn the_metrics_path_answers_beside_the_contract() {
+        let d = tempfile::tempdir().unwrap();
+        let paths = crate::config::Paths { home: d.path().join("h"), data: d.path().join("d") };
+        let store = Store::new(&paths);
+        store.enqueue("a@example.org", &["b@example.net".into()], b"x", "cli").unwrap();
+        let a = metrics_path(store)("GET", "/metrics?x").unwrap();
+        assert_eq!(a.code, 200);
+        assert!(a.body.contains("ao_mail_queue_messages{state=\"queued\"} 1"), "{}", a.body);
+        assert!(metrics_path(Store::new(&paths))("GET", "/health").is_none());
     }
 
     #[test]

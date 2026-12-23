@@ -9,6 +9,16 @@
 //! - DMARC `_dmarc.<domain>` TXT `v=DMARC1; p=<mail.dns.dmarc-policy>; adkim=r; aspf=r`
 //!   (quarantine by default)
 //!   — only when the domain has none (an existing policy is kept);
+//!   with `rua=mailto:<mail.dns.dmarc-rua>` when that setting names the
+//!   mailbox the aggregate reports go to;
+//! - Ed25519 DKIM `<ed25519 selector>._domainkey.<domain>` TXT
+//!   `v=DKIM1; k=ed25519; p=…` when the delivery signs with Ed25519 too;
+//! - a key being rotated out (`aoex mail rotate key`): its record stays
+//!   (`dkim-old`) until the overlap is over, then it is to be removed
+//!   (`dkim-retired`: state `retire` while published — `apply dns` removes
+//!   it through dnsm);
+//! - TLS-RPT `_smtp._tls.<domain>` TXT `v=TLSRPTv1; rua=mailto:<mail.dns.tlsrpt-rua>`
+//!   (by hand while no mailbox is named);
 //! - what dnsm cannot write: the provider's own DKIM records (its
 //!   dashboard), the reverse name (PTR) of the node's public address.
 //!
@@ -43,6 +53,15 @@ pub struct Needed {
 /// The records `domain` needs for `delivery`; `dkim_record` is the relay
 /// key's TXT value when the signer is set for this domain.
 pub fn needed(domain: &str, d: &Delivery, s: &Settings, dkim_record: Option<String>) -> Vec<Needed> {
+    needed_with(domain, d, s, dkim_record, &[])
+}
+
+/// A further DKIM record of the domain: (kind, selector, value, why) —
+/// dkim-ed25519, dkim-old, dkim-retired.
+pub type DkimExtra = (String, String, String, String);
+
+/// [`needed`] with the Ed25519 and rotation records.
+pub fn needed_with(domain: &str, d: &Delivery, s: &Settings, dkim_record: Option<String>, extra: &[DkimExtra]) -> Vec<Needed> {
     let mut out = Vec::new();
     let mk = |kind: &str, name: String, value: String, writable: bool, why: &str| Needed {
         kind: kind.into(),
@@ -56,6 +75,11 @@ pub fn needed(domain: &str, d: &Delivery, s: &Settings, dkim_record: Option<Stri
     };
     if let Some(v) = dkim_record.filter(|_| d.dkim.domain == domain) {
         out.push(mk("dkim", format!("{}._domainkey.{domain}", d.dkim.selector), v, true, "the public half of the relay's DKIM key: receivers check the signature against it"));
+    }
+    if d.dkim.domain == domain {
+        for (kind, sel, value, why) in extra {
+            out.push(mk(kind, format!("{sel}._domainkey.{domain}"), value.clone(), true, why));
+        }
     }
     match d.mode {
         Mode::Direct => {
@@ -81,13 +105,19 @@ pub fn needed(domain: &str, d: &Delivery, s: &Settings, dkim_record: Option<Stri
             });
         }
     }
+    let rua = if s.dmarc_rua.is_empty() { String::new() } else { format!("; rua=mailto:{}", s.dmarc_rua) };
     out.push(mk(
         "dmarc",
         format!("_dmarc.{domain}"),
-        format!("v=DMARC1; p={}; adkim=r; aspf=r", s.dmarc_policy),
+        format!("v=DMARC1; p={}; adkim=r; aspf=r{rua}", s.dmarc_policy),
         true,
         "what receivers do with mail that fails SPF and DKIM; an existing policy is kept",
     ));
+    if s.tlsrpt_rua.is_empty() {
+        out.push(mk("tlsrpt", format!("_smtp._tls.{domain}"), String::new(), false, "TLS reports about mail to the domain go to a mailbox: name it with mail.dns.tlsrpt-rua (the relay receives no mail)"));
+    } else {
+        out.push(mk("tlsrpt", format!("_smtp._tls.{domain}"), format!("v=TLSRPTv1; rua=mailto:{}", s.tlsrpt_rua), true, "where senders report the TLS of their sessions to the domain's exchangers (RFC 8460)"));
+    }
     if d.mode == Mode::Direct {
         out.push(Needed {
             kind: "ptr".into(),
@@ -110,6 +140,7 @@ pub fn check(records: &mut [Needed], r: &Resolver) {
         let prefix = match n.kind.as_str() {
             "spf" => "v=spf1",
             "dmarc" => "v=DMARC1",
+            "tlsrpt" => "v=TLSRPTv1",
             _ => "v=DKIM1",
         };
         let norm = |s: &str| s.split(';').map(|p| p.trim()).filter(|p| !p.is_empty()).collect::<Vec<_>>().join("; ");
@@ -125,6 +156,9 @@ pub fn check(records: &mut [Needed], r: &Resolver) {
             "differs"
         }
         .into();
+        if n.kind == "dkim-retired" {
+            n.state = if n.state == "present" { "retire".into() } else { "gone".into() };
+        }
         n.published = same;
     }
 }
@@ -146,7 +180,7 @@ mod tests {
         d.dkim.domain = "example.org".into();
         d.dkim.selector = "ao1".into();
         let mut n = needed("example.org", &d, &settings(), Some("v=DKIM1; k=rsa; p=AAAA".into()));
-        assert_eq!(n.iter().map(|x| x.kind.as_str()).collect::<Vec<_>>(), vec!["dkim", "spf", "dmarc", "ptr"]);
+        assert_eq!(n.iter().map(|x| x.kind.as_str()).collect::<Vec<_>>(), vec!["dkim", "spf", "dmarc", "tlsrpt", "ptr"]);
         assert_eq!(n[0].name, "ao1._domainkey.example.org");
         assert_eq!(n[1].value, "v=spf1 a:ao01.example.org -all");
         let addr = standin(|name, t| match (name, t) {
@@ -156,7 +190,7 @@ mod tests {
             _ => None,
         });
         check(&mut n, &Resolver::new(&[addr.to_string()], std::time::Duration::from_secs(2)).unwrap());
-        assert_eq!(n.iter().map(|x| x.state.as_str()).collect::<Vec<_>>(), vec!["present", "differs", "present", "unknown"]);
+        assert_eq!(n.iter().map(|x| x.state.as_str()).collect::<Vec<_>>(), vec!["present", "differs", "present", "unknown", "unknown"]);
         assert_eq!(n[1].published, vec!["v=spf1 -all"]);
     }
 
@@ -171,6 +205,36 @@ mod tests {
         assert_eq!(n[0].value, "v=spf1 include:_spf.mailersend.net -all");
         assert!(n.iter().any(|x| x.kind == "provider-dkim" && !x.writable));
         assert!(!n.iter().any(|x| x.kind == "ptr"));
+    }
+
+    #[test]
+    fn ed25519_rotation_tlsrpt_and_dmarc_rua_records() {
+        let mut d = Delivery { mode: crate::config::Mode::Direct, ..Delivery::default() };
+        d.dkim.domain = "example.org".into();
+        d.dkim.selector = "ao2".into();
+        let dir = tempfile::tempdir().unwrap();
+        let p = crate::config::Paths { home: dir.path().into(), data: dir.path().into() };
+        let s = Settings::load(&p, &|k| match k {
+            "AO_MAIL_DNS_DMARC_RUA" => Some("mailto:dmarc@example.org".into()),
+            "AO_MAIL_DNS_TLSRPT_RUA" => Some("tls@example.org".into()),
+            _ => None,
+        })
+        .unwrap();
+        let extra = vec![("dkim-ed25519".to_string(), "ed1".to_string(), "v=DKIM1; k=ed25519; p=AA".to_string(), "x".to_string()), ("dkim-retired".to_string(), "ao1".to_string(), "v=DKIM1; k=rsa; p=OLD".to_string(), "x".to_string())];
+        let mut n = needed_with("example.org", &d, &s, Some("v=DKIM1; k=rsa; p=NEW".into()), &extra);
+        let kinds: Vec<&str> = n.iter().map(|x| x.kind.as_str()).collect();
+        assert_eq!(kinds, vec!["dkim", "dkim-ed25519", "dkim-retired", "spf", "dmarc", "tlsrpt", "ptr"]);
+        assert!(n[4].value.ends_with("; rua=mailto:dmarc@example.org"), "{}", n[4].value);
+        assert_eq!(n[5].value, "v=TLSRPTv1; rua=mailto:tls@example.org");
+        let addr = standin(|name, t| match (name, t) {
+            ("ao1._domainkey.example.org", T_TXT) => Some(vec![Rdata::Txt("v=DKIM1; k=rsa; p=OLD".into())]),
+            _ => None,
+        });
+        check(&mut n, &Resolver::new(&[addr.to_string()], std::time::Duration::from_secs(2)).unwrap());
+        assert_eq!(n[2].state, "retire");
+        assert_eq!(n[1].state, "missing");
+        let none = needed("example.org", &d, &settings(), None);
+        assert!(none.iter().any(|x| x.kind == "tlsrpt" && !x.writable));
     }
 
     #[test]

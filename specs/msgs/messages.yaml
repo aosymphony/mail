@@ -62,6 +62,21 @@ messages:
   1013:
     severity: E
     text: "the relay at {addr} did not take the test mail — {reason}"
+  1018:
+    severity: I
+    text: "the route for {domain} is set: {way}; the relay uses it at its next delivery"
+  1019:
+    severity: I
+    text: "{what}"
+  1020:
+    severity: E
+    text: "{what} (`aoex mail show routes`)"
+  1023:
+    severity: I
+    text: "the DKIM key of {domain} ({algorithm}) is rotated: selector {old} → {new}; publish {name} now (`aoex mail apply dns --domain {domain} --dry-run false`) — it signs from {switch}, the old record goes after {retire}"
+  1024:
+    severity: E
+    text: "the metrics cannot be read — {reason}"
   # ── the shared policy command (ao-clap policy-lib; block 8000-8099 in
   # every family) ─────────────────────────────────────────────────
   8001:

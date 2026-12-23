@@ -1,0 +1,103 @@
+# AO workflow — scenario: routes-failover-metrics
+#
+# SEVERAL SMARTHOSTS, ROUTES, METRICS: against the fake estate the provider
+# is a port nothing listens on and a further smarthost (`create smarthost`)
+# the provider stand-in — a test mail fails over to it (audit `failover`);
+# `show routes` says the order; a route sends example.net direct whatever the
+# mode (the exchanger stand-in takes it); the route and the smarthost go
+# again (dry run first); with --fallback-direct true and every smarthost
+# down the mail goes direct. The relay as a daemon serves its metrics
+# (`show metrics`: Prometheus text, queue gauges, outcomes per domain).
+name: routes-failover-metrics
+description: |-
+  Scenario: mail set delivery --mode provider (a dead smarthost) + create smarthost (the stand-in, dry run then for real) — test delivery fails over (audit failover); show routes (the order, the routes); set route --domain example.net --mode direct (dry run, then set: delivered to the exchanger); delete route, delete smarthost (dry runs, then --dry-run false; MAIL1020E for one not there); --fallback-direct true with every smarthost down → direct; mail serve + show metrics (ao_mail_queue_messages, ao_mail_attempts_total per domain).
+runner: shell
+variables:
+  WORK: ''   # the scratch for captures. Required.
+sandbox:
+  env:
+    WORK: $CASE_TMP/work
+    AO_HOME: $CASE_TMP/appl
+    AO_DATA: $CASE_TMP/data
+    HOME: $CASE_TMP/user
+    AO_SAFE_BIN: $CASE_TMP/work/fake/aoex-safe
+    SAFE_STANDIN_DIR: $CASE_TMP/work/fake/safe
+tier: single-fake
+audience: quick
+kinds: [cli, unit, integration]
+tasks:
+- name: start-the-fake-estate
+  command: >-
+    set -e; mkdir -p "${WORK}" "${HOME}"; bash "${REPO}/specs/test/cli/fixtures/fake-estate.sh" start "${WORK}/fake";
+    python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])' > "${WORK}/dead-port"
+- name: failover-to-the-next-smarthost
+  depends_on: [start-the-fake-estate]
+  command: >-
+    set -e; dead=$(cat "${WORK}/dead-port"); p=$(cat "${WORK}/fake/provider-port");
+    aoex mail set delivery --mode provider --provider smtp --host 127.0.0.1 --port "$dead" --starttls false > /dev/null;
+    aoex mail create smarthost --host 127.0.0.1 --port "$p" --starttls false --dry-run true > "${WORK}/c0.txt"; grep -q '^MAIL8120I DRY RUN: nothing changed — create smarthost' "${WORK}/c0.txt";
+    aoex mail show routes | grep -vq '^2\. ' ;
+    aoex mail create smarthost --host 127.0.0.1 --port "$p" --starttls false > "${WORK}/c1.txt"; grep -q 'is fallback 1' "${WORK}/c1.txt";
+    rc=0; aoex mail create smarthost --host 127.0.0.1 --port "$p" --starttls false 2> "${WORK}/c2.err" || rc=$?; test "$rc" -eq 3; grep -q 'in the order already' "${WORK}/c2.err";
+    aoex mail show routes > "${WORK}/r1.txt"; grep -q "^1\. smtp — 127.0.0.1:$dead no TLS" "${WORK}/r1.txt"; grep -q "^2\. smtp — 127.0.0.1:$p no TLS" "${WORK}/r1.txt";
+    aoex mail test delivery --to ops@example.org > "${WORK}/t1.txt"; grep -q 'is delivered' "${WORK}/t1.txt"; test -s "${WORK}/fake/provider/1.eml"; test ! -e "${WORK}/fake/mx/1.eml";
+    grep -q '"action":"failover"' "${AO_DATA}/mail/audit.jsonl"
+- name: a-route-of-its-own
+  depends_on: [failover-to-the-next-smarthost]
+  command: >-
+    set -e;
+    aoex mail set route --domain example.net --mode direct --dry-run true > "${WORK}/sr0.txt"; grep -q '^MAIL8120I DRY RUN: nothing changed — set route' "${WORK}/sr0.txt";
+    aoex mail show routes | grep -q '^routes     none';
+    aoex mail set route --domain example.net --mode direct > "${WORK}/sr1.txt"; grep -q '^MAIL1018I the route for example.net is set: direct' "${WORK}/sr1.txt";
+    aoex mail show routes | grep -q '^route      example.net  *direct';
+    aoex mail show delivery --output json | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["routes"] == [{"domain": "example.net", "mode": "direct", "provider": None}] and len(d["fallbacks"]) == 1, d';
+    aoex mail test delivery --to ops@example.net > /dev/null; test -s "${WORK}/fake/mx/1.eml"; test ! -e "${WORK}/fake/provider/2.eml";
+    rc=0; aoex mail set route --domain example.net --mode direct --host smtp.example.org 2> "${WORK}/sr2.err" || rc=$?; test "$rc" -eq 3; grep -q "a provider route's" "${WORK}/sr2.err"
+- name: the-route-and-the-smarthost-go
+  depends_on: [a-route-of-its-own]
+  command: >-
+    set -e; p=$(cat "${WORK}/fake/provider-port");
+    aoex mail delete route --domain example.net > "${WORK}/dr0.txt"; grep -q '^MAIL8120I DRY RUN' "${WORK}/dr0.txt"; aoex mail show routes | grep -q '^route      example.net';
+    aoex mail delete route --domain example.net --dry-run false | grep -q '^MAIL1019I the route for example.net is deleted';
+    rc=0; aoex mail delete route --domain example.net --dry-run false 2> "${WORK}/dr1.err" || rc=$?; test "$rc" -eq 3; grep -q '^MAIL1020E no route for example.net' "${WORK}/dr1.err";
+    aoex mail delete smarthost --host 127.0.0.1 --port "$p" > /dev/null; aoex mail delete smarthost --host 127.0.0.1 --port "$p" --dry-run false | grep -q 'left the order';
+    aoex mail show delivery --output json | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["fallbacks"] == [] and d["routes"] == [], d'
+- name: direct-after-every-smarthost
+  depends_on: [the-route-and-the-smarthost-go]
+  command: >-
+    set -e; dead=$(cat "${WORK}/dead-port");
+    rc=0; aoex mail test delivery --to ops@example.net 2> "${WORK}/w.err" || rc=$?; test "$rc" -eq 1; grep -q 'deferred' "${WORK}/w.err";
+    aoex mail set delivery --mode provider --provider smtp --host 127.0.0.1 --port "$dead" --starttls false --fallback-direct true > /dev/null;
+    aoex mail show routes | grep -q '^2\. direct to the recipients'"'"' exchangers';
+    aoex mail test delivery --to ops@example.net > /dev/null; test -s "${WORK}/fake/mx/2.eml";
+    grep -q '"action":"fallback-direct"' "${AO_DATA}/mail/audit.jsonl"
+- name: the-relay-serves-its-metrics
+  depends_on: [direct-after-every-smarthost]
+  command: >-
+    set -e;
+    rc=0; aoex mail show metrics 2> "${WORK}/m0.err" || rc=$?; test "$rc" -eq 1; grep -q '^MAIL1024E the metrics cannot be read' "${WORK}/m0.err";
+    setsid aoex mail serve > "${WORK}/relay.log" 2>&1 < /dev/null & echo $! > "${WORK}/fake/relay-pid";
+    for _ in $(seq 100); do aoex mail show status > /dev/null 2>&1 && break; sleep 0.1; done;
+    aoex mail test delivery --to ops@example.net --via relay --wait-for 20 > /dev/null;
+    aoex mail show metrics > "${WORK}/metrics.txt"; cat "${WORK}/metrics.txt";
+    grep -q '^# TYPE ao_mail_queue_messages gauge' "${WORK}/metrics.txt"; grep -q '^ao_mail_queue_messages{state="queued"} ' "${WORK}/metrics.txt";
+    grep -q '^ao_mail_submitted_total 1$' "${WORK}/metrics.txt"; grep -q '^ao_mail_attempts_total{outcome="delivered",mode="direct",domain="example.net"} 1$' "${WORK}/metrics.txt";
+    ! grep -q 'ops@' "${WORK}/metrics.txt" || exit 1;
+    kill "$(cat "${WORK}/fake/relay-pid")"
+- name: stop-the-fake-estate
+  depends_on: [the-relay-serves-its-metrics]
+  command: >-
+    bash "${REPO}/specs/test/cli/fixtures/fake-estate.sh" stop "${WORK}/fake"
+edges:
+- from: start-the-fake-estate
+  to: failover-to-the-next-smarthost
+- from: failover-to-the-next-smarthost
+  to: a-route-of-its-own
+- from: a-route-of-its-own
+  to: the-route-and-the-smarthost-go
+- from: the-route-and-the-smarthost-go
+  to: direct-after-every-smarthost
+- from: direct-after-every-smarthost
+  to: the-relay-serves-its-metrics
+- from: the-relay-serves-its-metrics
+  to: stop-the-fake-estate

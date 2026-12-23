@@ -74,7 +74,7 @@ fn direct_delivery_signs_with_dkim_and_the_audit_holds_domains_only() {
     let key = mail_core::dkim::generate(2048).unwrap();
     let kp = mail_core::deliver::key_path(&e.paths, "example.org", "ao1");
     mail_core::queue::write_atomic(&kp, mail_core::dkim::pem(&key).as_bytes(), 0o600).unwrap();
-    e.delivery(&Delivery { dkim: Dkim { domain: "example.org".into(), selector: "ao1".into(), key_ref: String::new() }, mode: Mode::Direct, ..Default::default() });
+    e.delivery(&Delivery { dkim: Dkim { domain: "example.org".into(), selector: "ao1".into(), key_ref: String::new(), ..Default::default() }, mode: Mode::Direct, ..Default::default() });
     let mut q = e.queue(&["ops@example.net", "two@example.com"]);
     assert_eq!(e.deliverer().attempt(&mut q), Outcome::Delivered);
     let got = mx.messages();
@@ -212,7 +212,7 @@ fn safe_standin(dir: &std::path::Path, password: &str) -> std::path::PathBuf {
 #[test]
 fn provider_mode_starttls_verified_login_from_safe_never_logged() {
     let pki = fndn_tls::testkit::TestPki::new(fndn_tls::testkit::CertKind::EcdsaP256).unwrap();
-    let smarthost = Sink::start(Rules { tls: Some(mail_core::sink::server_config(&pki.cert_pem, &pki.key_pem)), login: Some(("ao-relay".into(), "pa55-w0rd".into())), rcpt: None });
+    let smarthost = Sink::start(Rules { tls: Some(mail_core::sink::server_config(&pki.cert_pem, &pki.key_pem)), login: Some(("ao-relay".into(), "pa55-w0rd".into())), ..Default::default() });
     let mut e = Estate::new(dns(), 9);
     e.env.insert("AO_MAIL_TLS_CA_FILE".into(), pki.ca_pem.display().to_string());
     let safe = safe_standin(e.paths.home.parent().unwrap(), "pa55-w0rd");
@@ -227,6 +227,7 @@ fn provider_mode_starttls_verified_login_from_safe_never_logged() {
             ssl: false,
             smtp_user: "ao-relay".into(),
             password_ref: "safe://bao/kv/ao/mail/test#password".into(),
+            ..Default::default()
         }),
         ..Default::default()
     });
@@ -253,6 +254,7 @@ fn provider_mode_starttls_verified_login_from_safe_never_logged() {
             ssl: false,
             smtp_user: "ao-relay".into(),
             password_ref: "safe://bao/kv/ao/mail/other#password".into(),
+            ..Default::default()
         }),
         ..Default::default()
     });
@@ -271,6 +273,7 @@ fn provider_mode_starttls_verified_login_from_safe_never_logged() {
             ssl: false,
             smtp_user: "ao-relay".into(),
             password_ref: "safe://bao/kv/ao/mail/test#password".into(),
+            ..Default::default()
         }),
         ..Default::default()
     });
@@ -285,7 +288,7 @@ fn a_login_is_never_sent_in_plain_text() {
     let e = Estate::new(dns(), 9);
     e.delivery(&Delivery {
         mode: Mode::Provider,
-        provider: Some(Smarthost { name: "smtp".into(), host: "127.0.0.1".into(), port: smarthost.addr.port(), starttls: false, ssl: false, smtp_user: "u".into(), password_ref: String::new() }),
+        provider: Some(Smarthost { name: "smtp".into(), host: "127.0.0.1".into(), port: smarthost.addr.port(), starttls: false, ssl: false, smtp_user: "u".into(), password_ref: String::new(), ..Default::default() }),
         ..Default::default()
     });
     let mut q = e.queue(&["ops@example.net"]);

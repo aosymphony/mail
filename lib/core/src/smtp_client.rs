@@ -171,10 +171,12 @@ impl rustls::client::danger::ServerCertVerifier for AnyCert {
     }
 }
 
-fn tls_wrap(tcp: TcpStream, host: &str, verify: bool, extra_ca: &[rustls::pki_types::CertificateDer<'static>]) -> Result<Stream, Failure> {
+fn tls_wrap(tcp: TcpStream, host: &str, verify: bool, extra_ca: &[rustls::pki_types::CertificateDer<'static>], dane: Option<&[crate::dane::Tlsa]>) -> Result<Stream, Failure> {
     let provider = fndn_tls::provider();
     let b = rustls::ClientConfig::builder_with_provider(provider.clone()).with_safe_default_protocol_versions().map_err(|e| Failure::temp(format!("tls: {e}")))?;
-    let cfg = if verify {
+    let cfg = if let Some(t) = dane {
+        b.dangerous().with_custom_certificate_verifier(Arc::new(crate::dane::Verifier::new(t.to_vec()))).with_no_client_auth()
+    } else if verify {
         let mut roots = rustls::RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
         for c in extra_ca {
             roots.add(c.clone()).map_err(|e| Failure::perm(format!("tls: a trusted CA: {e}")))?;
@@ -234,6 +236,37 @@ pub fn connect(addrs: &[SocketAddr], timeout: Duration) -> Result<TcpStream, Fai
     Err(last)
 }
 
+/// What a message asks of the session beyond the addresses: SMTPUTF8,
+/// REQUIRETLS, the DSN parameters, a DANE check of the certificate.
+#[derive(Debug, Clone, Default)]
+pub struct Ext {
+    /// The message needs SMTPUTF8 (passed on when the server offers it).
+    pub smtputf8: bool,
+    /// An address needs SMTPUTF8: without it at the server the message fails (5.6.7).
+    pub utf8_addresses: bool,
+    /// REQUIRETLS: the server must offer it (it is passed on), else 5.7.30.
+    pub require_tls: bool,
+    /// DSN RET and ENVID (passed on when the server offers DSN).
+    pub ret: String,
+    pub envid: String,
+    /// Per recipient, in `rcpts`' order: NOTIFY and ORCPT (passed on with DSN).
+    pub rcpt_dsn: Vec<(String, String)>,
+    /// The exchanger's usable TLSA records: STARTTLS with a certificate matching one.
+    pub dane: Option<Vec<crate::dane::Tlsa>>,
+}
+
+/// What a session came to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sent {
+    pub results: Vec<RcptResult>,
+    /// The answer to the message (`250 … queued as <id>`; empty when no recipient was taken).
+    pub answer: String,
+    /// The server offered DSN (it took the notices on).
+    pub dsn: bool,
+    /// The session was encrypted.
+    pub tls: bool,
+}
+
 /// Sends one message to `rcpts` over `tcp`. The outer error is a failure
 /// of the whole attempt (no recipient took it); else each recipient's
 /// result.
@@ -244,10 +277,20 @@ pub fn send(tcp: TcpStream, s: &Session<'_>, from: &str, rcpts: &[String], data:
 /// [`send`], and the server's answer to the message (`250 … queued as
 /// <id>`; empty when no recipient was taken).
 pub fn send_reply(tcp: TcpStream, s: &Session<'_>, from: &str, rcpts: &[String], data: &[u8]) -> Result<(Vec<RcptResult>, String), Failure> {
+    send_ext(tcp, s, &Ext::default(), from, rcpts, data).map(|x| (x.results, x.answer))
+}
+
+/// xtext (RFC 3461 §4): `+` and `=` and the bytes outside 33–126 as `+XX`.
+pub fn xtext(v: &str) -> String {
+    v.bytes().map(|b| if (33..=126).contains(&b) && b != b'+' && b != b'=' { (b as char).to_string() } else { format!("+{b:02X}") }).collect()
+}
+
+/// [`send`] with what the message asks ([`Ext`]).
+pub fn send_ext(tcp: TcpStream, s: &Session<'_>, x: &Ext, from: &str, rcpts: &[String], data: &[u8]) -> Result<Sent, Failure> {
     let mut c = Conn { s: Stream::Plain(tcp), buf: Vec::new() };
     if s.tls == Tls::Implicit {
         let Stream::Plain(t) = std::mem::replace(&mut c.s, Stream::Gone) else { unreachable!() };
-        c.s = tls_wrap(t, s.host, true, s.extra_ca)?;
+        c.s = tls_wrap(t, s.host, true, s.extra_ca, None)?;
     }
     let (greet, _) = c.reply()?;
     if greet.code != 220 {
@@ -256,16 +299,17 @@ pub fn send_reply(tcp: TcpStream, s: &Session<'_>, from: &str, rcpts: &[String],
     let mut ext = ehlo(&mut c, s.helo)?;
     let offers = |ext: &[String], w: &str| ext.iter().any(|l| l.split_whitespace().next().is_some_and(|k| k.eq_ignore_ascii_case(w)));
     let mut encrypted = s.tls == Tls::Implicit;
-    match s.tls {
+    let tls_rule = if x.dane.is_some() && s.tls != Tls::Implicit { Tls::Required } else { s.tls };
+    match tls_rule {
         Tls::Required | Tls::Opportunistic if offers(&ext, "STARTTLS") => {
             let (r, _) = c.cmd("STARTTLS")?;
             if r.code != 220 {
-                if s.tls == Tls::Required {
+                if tls_rule == Tls::Required {
                     return Err(Failure::temp(format!("STARTTLS refused: {}", r.text)));
                 }
             } else {
                 let Stream::Plain(t) = std::mem::replace(&mut c.s, Stream::Gone) else { unreachable!() };
-                c.s = tls_wrap(t, s.host, s.tls == Tls::Required, s.extra_ca)?;
+                c.s = tls_wrap(t, s.host, tls_rule == Tls::Required, s.extra_ca, x.dane.as_deref())?;
                 c.buf.clear();
                 ext = ehlo(&mut c, s.helo)?;
                 encrypted = true;
@@ -308,14 +352,47 @@ pub fn send_reply(tcp: TcpStream, s: &Session<'_>, from: &str, rcpts: &[String],
             return Err(Failure::perm("the server offers neither AUTH PLAIN nor AUTH LOGIN"));
         }
     }
-    let size = if offers(&ext, "SIZE") { format!(" SIZE={}", data.len()) } else { String::new() };
-    let (r, _) = c.cmd(&format!("MAIL FROM:<{from}>{size}"))?;
+    let mut params = if offers(&ext, "SIZE") { format!(" SIZE={}", data.len()) } else { String::new() };
+    if x.require_tls {
+        if !encrypted || !offers(&ext, "REQUIRETLS") {
+            let _ = c.cmd("QUIT");
+            return Err(Failure::perm(format!("5.7.30 REQUIRETLS: {} does not offer REQUIRETLS over a verified TLS session", s.host)));
+        }
+        params.push_str(" REQUIRETLS");
+    }
+    if x.smtputf8 {
+        if offers(&ext, "SMTPUTF8") {
+            params.push_str(" SMTPUTF8");
+        } else if x.utf8_addresses {
+            let _ = c.cmd("QUIT");
+            return Err(Failure::perm(format!("5.6.7 {} does not offer SMTPUTF8 and an address of the message is UTF-8", s.host)));
+        }
+    }
+    let dsn = offers(&ext, "DSN");
+    if dsn {
+        if !x.ret.is_empty() {
+            params.push_str(&format!(" RET={}", x.ret.to_ascii_uppercase()));
+        }
+        if !x.envid.is_empty() {
+            params.push_str(&format!(" ENVID={}", xtext(&x.envid)));
+        }
+    }
+    let (r, _) = c.cmd(&format!("MAIL FROM:<{from}>{params}"))?;
     if r.code != 250 {
         return Err(Failure::of(&r, "MAIL FROM"));
     }
     let mut results = Vec::new();
-    for to in rcpts {
-        let (r, _) = c.cmd(&format!("RCPT TO:<{to}>"))?;
+    for (i, to) in rcpts.iter().enumerate() {
+        let mut rp = String::new();
+        if let (true, Some((notify, orcpt))) = (dsn, x.rcpt_dsn.get(i)) {
+            if !notify.is_empty() {
+                rp.push_str(&format!(" NOTIFY={}", notify.to_ascii_uppercase()));
+            }
+            if !orcpt.is_empty() {
+                rp.push_str(&format!(" ORCPT={orcpt}"));
+            }
+        }
+        let (r, _) = c.cmd(&format!("RCPT TO:<{to}>{rp}"))?;
         results.push(match r.code {
             250 | 251 => RcptResult::Accepted,
             c if c >= 500 => RcptResult::Permanent(r.text),
@@ -324,7 +401,7 @@ pub fn send_reply(tcp: TcpStream, s: &Session<'_>, from: &str, rcpts: &[String],
     }
     if !results.contains(&RcptResult::Accepted) {
         let _ = c.cmd("QUIT");
-        return Ok((results, String::new()));
+        return Ok(Sent { results, answer: String::new(), dsn, tls: encrypted });
     }
     let (r, _) = c.cmd("DATA")?;
     if r.code != 354 {
@@ -336,7 +413,7 @@ pub fn send_reply(tcp: TcpStream, s: &Session<'_>, from: &str, rcpts: &[String],
         return Err(Failure::of(&r, "the message"));
     }
     let _ = c.cmd("QUIT");
-    Ok((results, r.text))
+    Ok(Sent { results, answer: r.text, dsn, tls: encrypted })
 }
 
 fn ehlo(c: &mut Conn, helo: &str) -> Result<Vec<String>, Failure> {

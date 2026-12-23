@@ -22,9 +22,15 @@ impl Addr {
         if local.chars().any(|c| c.is_whitespace() || c.is_control() || c == '<' || c == '>' || c == ',') {
             return Err("the local part of an address holds no blank, comma or angle bracket".into());
         }
-        let domain = domain.trim_end_matches('.').to_ascii_lowercase();
+        let domain = crate::idn::to_ascii(domain)?;
         check_domain(&domain)?;
         Ok(Addr { local: local.to_string(), domain })
+    }
+
+    /// Does the address need SMTPUTF8 on the wire (a UTF-8 local part; the
+    /// domain is kept in its ASCII form)?
+    pub fn needs_utf8(&self) -> bool {
+        crate::idn::is_utf8(&self.local)
     }
 
     /// The address as an SMTP path writes it.
@@ -109,6 +115,10 @@ mod tests {
         assert!(Addr::parse("x@-bad.example").is_err());
         assert!(Addr::parse("x@single").is_err());
         assert!(Addr::parse("root@localhost").is_ok());
+        // SMTPUTF8: a Unicode domain is kept in its ASCII form, a UTF-8 local part as given
+        let u = Addr::parse("José@Bücher.example").unwrap();
+        assert_eq!((u.local.as_str(), u.domain.as_str(), u.needs_utf8()), ("José", "xn--bcher-kva.example", true));
+        assert!(!Addr::parse("jose@bücher.example").unwrap().needs_utf8());
     }
 
     #[test]
