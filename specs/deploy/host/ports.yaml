@@ -2,7 +2,7 @@
 # section of docs/md/configs.md and of the fleet overview ao docs/md/firewall.md,
 # both written by ao/scripts/build/gen-firewall-docs.py (edit this file, rerun
 # the generator; never edit the generated section).
-# The GUI port (P in $AO_DATA/ao/fgui-ports.map) and the REST API port (P + 100)
+# The GUI port (P in $AO_DATA/ao/guip-ports.map) and the REST API port (P + 100)
 # follow the fleet rule and are not listed here.
 # Fields: name · port (N or "N-M") · proto · binds (default address) · who
 # (connects) · enabled_by (always | the command or setting that starts it) ·
