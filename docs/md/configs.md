@@ -84,10 +84,10 @@ dkim:
 | `mail.direct.mx-port` | `AO_MAIL_DIRECT_MX_PORT` | `25` | the exchangers' port |
 | `mail.dns.resolver` | `AO_MAIL_DNS_RESOLVER` | /etc/resolv.conf | the DNS servers of the MX lookup |
 | `mail.tls.ca-file` | `AO_MAIL_TLS_CA_FILE` | empty (public roots) | extra trusted certificate authorities |
-| `mail.mta-sts` | `AO_MAIL_MTA_STS` | `on` | recipient domains' MTA-STS policies looked up and enforced |
+| `mail.mta-sts.enabled` | `AO_MAIL_MTA_STS_ENABLED` | `on` | recipient domains' MTA-STS policies looked up and enforced |
 | `mail.mta-sts.port` | `AO_MAIL_MTA_STS_PORT` | `443` | the policy host's HTTPS port (another only for a test) |
-| `mail.dane` | `AO_MAIL_DANE` | `on` | DANE: TLSA records enforced when the resolver says they are validated (AD bit) |
-| `mail.tlsrpt` | `AO_MAIL_TLSRPT` | `on` | the daily TLS reports to recipient domains that publish `_smtp._tls` (mailto: by mail, https: by POST) |
+| `mail.dane.enabled` | `AO_MAIL_DANE_ENABLED` | `on` | DANE: TLSA records enforced when the resolver says they are validated (AD bit) |
+| `mail.tlsrpt.enabled` | `AO_MAIL_TLSRPT_ENABLED` | `on` | the daily TLS reports to recipient domains that publish `_smtp._tls` (mailto: by mail, https: by POST) |
 | `mail.tlsrpt.org` | `AO_MAIL_TLSRPT_ORG` | the HELO name | the organisation the TLS reports name |
 | `mail.shaping.pause` | `AO_MAIL_SHAPING_PAUSE` | `300` | the first pause of a throttling domain in seconds; it doubles to an hour |
 | `mail.dsn.to-sender` | `AO_MAIL_DSN_TO_SENDER` | `on` | delivery status notifications to the envelope sender |
