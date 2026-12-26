@@ -34,6 +34,12 @@ Delete: message — a message taken out of the queue (a dry run unless \-\-dry\-
 aoex\-mail\-apply(1)
 Apply: dns — the records a sender domain lacks, written through dnsm (a dry run unless \-\-dry\-run false)
 .TP
+aoex\-mail\-create(1)
+Create: smarthost — a further smarthost after the provider (failover, in order)
+.TP
+aoex\-mail\-rotate(1)
+Rotate: key — a new DKIM key under a new selector, the old one kept until the overlap is over
+.TP
 aoex\-mail\-serve(1)
 Run the relay: the submission listener, the delivery worker, the health answers (the unit ao\-mail)
 .TP

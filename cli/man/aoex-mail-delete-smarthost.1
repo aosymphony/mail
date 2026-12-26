@@ -1,0 +1,38 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH aoex-mail-delete-smarthost 1  "aoex-mail-delete-smarthost " 
+.SH NAME
+aoex\-mail\-delete\-smarthost \- A further smarthost taken out of the order (a dry run unless \-\-dry\-run false); the provider itself is `set delivery`\*(Aqs
+.SH SYNOPSIS
+\fBaoex\-mail\-delete\-smarthost\fR <\fB\-\-host\fR> [\fB\-\-port\fR] [\fB\-\-dry\-run\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+A further smarthost taken out of the order (a dry run unless \-\-dry\-run false); the provider itself is `set delivery`\*(Aqs.
+.PP
+Audited. Exit 0; 3 no such further smarthost.
+.SH OPTIONS
+.TP
+\fB\-\-host\fR \fI<HOST>\fR
+The smarthost\*(Aqs host name
+.TP
+\fB\-\-port\fR \fI<PORT>\fR [default: 0]
+Its port; 0 = any port of that host
+.TP
+\fB\-\-dry\-run\fR [\fI<DRY_RUN>\fR] [default: true]
+true (the default) = say what would change, change nothing; false = make the change
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+true
+.IP \(bu 2
+false
+.RE
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.SH EXTRA
+Examples:
+  aoex mail delete smarthost \-\-host smtp2.example.net
+  aoex mail delete smarthost \-\-host smtp2.example.net \-\-port 587 \-\-dry\-run false

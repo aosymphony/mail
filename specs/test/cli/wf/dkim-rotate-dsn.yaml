@@ -1,0 +1,85 @@
+# AO workflow — scenario: dkim-rotate-dsn
+#
+# ED25519 BESIDE RSA, A KEY ROTATION, NOTICES TO THE SENDER: direct
+# delivery to the fake estate's exchanger signed twice (rsa-sha256 and
+# ed25519-sha256, the keys in the safe stand-in); `show dns` names both
+# records; `rotate key` (dry run, then for real) puts a new RSA key under a
+# new selector — the old key still signs until the switch, `show dns` lists
+# the new record and the old one kept; a rotation of a selector in use is
+# refused. Through the running relay a sender asks for notices (DSN
+# NOTIFY): a refused recipient brings the sender a multipart/report
+# (Action: failed, its ENVID), the exchanger stand-in takes it.
+name: dkim-rotate-dsn
+description: |-
+  Scenario: mail set delivery --mode direct --dkim-domain example.net --dkim-selector ao1 --dkim-ed25519-selector ed1 (two signatures); show dns (dkim, dkim-ed25519 missing); rotate key --selector ao2 (dry run, then for real: MAIL1023I, the old key signs until the switch, show dns dkim ao2 + dkim-old ao1); refusals (the selector in use, a domain without a signer); mail serve + a submission with DSN (NOTIFY=FAILURE, ENVID) to a refused recipient → a delivery status notification to the sender (Action: failed, Status 5.1.1, Original-Envelope-Id).
+runner: shell
+variables:
+  WORK: ''   # the scratch for captures. Required.
+sandbox:
+  env:
+    WORK: $CASE_TMP/work
+    AO_HOME: $CASE_TMP/appl
+    AO_DATA: $CASE_TMP/data
+    HOME: $CASE_TMP/user
+    AO_SAFE_BIN: $CASE_TMP/work/fake/aoex-safe
+    SAFE_STANDIN_DIR: $CASE_TMP/work/fake/safe
+tier: single-fake
+audience: quick
+kinds: [cli, unit, integration]
+tasks:
+- name: start-the-fake-estate
+  command: >-
+    set -e; mkdir -p "${WORK}" "${HOME}"; bash "${REPO}/specs/test/cli/fixtures/fake-estate.sh" start "${WORK}/fake"
+- name: two-signatures
+  depends_on: [start-the-fake-estate]
+  command: >-
+    set -e;
+    aoex mail set delivery --mode direct --dkim-domain example.net --dkim-selector ao1 --dkim-ed25519-selector ed1 > "${WORK}/set.txt" 2> /dev/null;
+    aoex mail show delivery | grep -q '^dkim       d=example.net s=ed1 ed25519 — key safe://bao/kv/ao/mail/dkim/example.net/ed1#private_key';
+    aoex mail test delivery --to ops@example.net > /dev/null;
+    grep -q '^DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=example.net; s=ao1;' "${WORK}/fake/mx/1.eml"; grep -q 'a=ed25519-sha256; c=relaxed/relaxed; d=example.net; s=ed1;' "${WORK}/fake/mx/1.eml";
+    aoex mail show dns --domain example.net > "${WORK}/dns.txt"; cat "${WORK}/dns.txt";
+    grep -q '^dkim  *ao1._domainkey.example.net  *TXT  *missing  *v=DKIM1; k=rsa; p=MII' "${WORK}/dns.txt";
+    grep -q '^dkim-ed25519  *ed1._domainkey.example.net  *TXT  *missing  *v=DKIM1; k=ed25519; p=' "${WORK}/dns.txt";
+    grep -q '^tlsrpt  *_smtp._tls.example.net' "${WORK}/dns.txt"
+- name: rotate-the-rsa-key
+  depends_on: [two-signatures]
+  command: >-
+    set -e;
+    aoex mail rotate key --domain example.net --selector ao2 --dry-run true > "${WORK}/r0.txt"; grep -q '^MAIL8120I DRY RUN: nothing changed — rotate key' "${WORK}/r0.txt";
+    aoex mail show delivery | grep -q 'd=example.net s=ao1 '; 
+    aoex mail rotate key --domain example.net --selector ao2 > "${WORK}/r1.txt" 2> /dev/null; grep -q '^MAIL1023I the DKIM key of example.net (rsa) is rotated: selector ao1 → ao2; publish ao2._domainkey.example.net now' "${WORK}/r1.txt";
+    aoex mail show delivery > "${WORK}/d.txt"; grep -q '^rotation   rsa ao1 → ao2: switch ' "${WORK}/d.txt";
+    aoex mail test delivery --to ops@example.net > /dev/null; grep -q 's=ao1;' "${WORK}/fake/mx/2.eml"; ! grep -q 's=ao2;' "${WORK}/fake/mx/2.eml" || exit 1;
+    aoex mail show dns --domain example.net > "${WORK}/dns2.txt";
+    grep -q '^dkim  *ao2._domainkey.example.net  *TXT  *missing' "${WORK}/dns2.txt"; grep -q '^dkim-old  *ao1._domainkey.example.net  *TXT  *missing' "${WORK}/dns2.txt";
+    rc=0; aoex mail rotate key --domain example.net --selector ao2 --algorithm ed25519 2> "${WORK}/e1" || rc=$?; test "$rc" -eq 3; grep -q 'the selector ao2 is in use' "${WORK}/e1";
+    rc=0; aoex mail rotate key --domain example.org --selector x1 2> "${WORK}/e2" || rc=$?; test "$rc" -eq 3; grep -q 'has no DKIM signer' "${WORK}/e2";
+    grep -q '"action":"key-rotated"' "${AO_DATA}/mail/audit.jsonl"
+- name: a-notice-to-the-sender
+  depends_on: [rotate-the-rsa-key]
+  command: >-
+    set -e;
+    setsid aoex mail serve > "${WORK}/relay.log" 2>&1 < /dev/null & echo $! > "${WORK}/fake/relay-pid";
+    for _ in $(seq 100); do aoex mail show status > /dev/null 2>&1 && break; sleep 0.1; done;
+    python3 -c 'import smtplib,sys; s=smtplib.SMTP("127.0.0.1", int(open(sys.argv[1]).read())); s.ehlo("app.test");
+    assert s.has_extn("dsn") and s.has_extn("smtputf8"), s.esmtp_features;
+    s.sendmail("sender@example.net", ["gone@example.net"], "From: sender@example.net\r\nSubject: x\r\n\r\nhi\r\n", mail_options=["RET=HDRS", "ENVID=QQ314159"], rcpt_options=["NOTIFY=FAILURE"]); s.quit()' "${WORK}/fake/submit-port";
+    for _ in $(seq 100); do grep -lq 'Action: failed' "${WORK}"/fake/mx/*.eml 2>/dev/null && break; sleep 0.2; done;
+    f=$(grep -l 'Action: failed' "${WORK}"/fake/mx/*.eml); grep -q 'report-type=delivery-status' "$f"; grep -q 'Original-Envelope-Id: QQ314159' "$f"; grep -q 'Status: 5.1.1' "$f";
+    python3 -c 'import json,sys; e=json.load(open(sys.argv[1].replace(".eml",".json"))); assert e["rcpts"] == ["sender@example.net"] and e["from"] == "", e' "$f";
+    grep -q '"action":"dsn-queued"' "${AO_DATA}/mail/audit.jsonl";
+    kill "$(cat "${WORK}/fake/relay-pid")"
+- name: stop-the-fake-estate
+  depends_on: [a-notice-to-the-sender]
+  command: >-
+    bash "${REPO}/specs/test/cli/fixtures/fake-estate.sh" stop "${WORK}/fake"
+edges:
+- from: start-the-fake-estate
+  to: two-signatures
+- from: two-signatures
+  to: rotate-the-rsa-key
+- from: rotate-the-rsa-key
+  to: a-notice-to-the-sender
+- from: a-notice-to-the-sender
+  to: stop-the-fake-estate

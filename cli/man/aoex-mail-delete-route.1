@@ -1,0 +1,35 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH aoex-mail-delete-route 1  "aoex-mail-delete-route " 
+.SH NAME
+aoex\-mail\-delete\-route \- A recipient domain\*(Aqs route taken away: its mail goes the delivery\*(Aqs way again (a dry run unless \-\-dry\-run false)
+.SH SYNOPSIS
+\fBaoex\-mail\-delete\-route\fR <\fB\-\-domain\fR> [\fB\-\-dry\-run\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+A recipient domain\*(Aqs route taken away: its mail goes the delivery\*(Aqs way again (a dry run unless \-\-dry\-run false).
+.PP
+Audited. Exit 0; 3 no such route.
+.SH OPTIONS
+.TP
+\fB\-\-domain\fR \fI<DOMAIN>\fR
+The route\*(Aqs domain as `show routes` lists it
+.TP
+\fB\-\-dry\-run\fR [\fI<DRY_RUN>\fR] [default: true]
+true (the default) = say what would change, change nothing; false = make the change
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+true
+.IP \(bu 2
+false
+.RE
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.SH EXTRA
+Examples:
+  aoex mail delete route \-\-domain example.org
+  aoex mail delete route \-\-domain example.org \-\-dry\-run false

@@ -312,3 +312,153 @@ settings:
       trusts besides the public roots (a smarthost behind a private CA).
       Empty = the public roots only.
     applies: [next-command, "restart:ao-mail.service"]
+  - key: mail.mta-sts
+    group: security
+    scope: estate
+    store: env-file
+    file: config/mail/mail.env
+    env: AO_MAIL_MTA_STS
+    label: MTA-STS enforced
+    type: enum
+    values:
+      - { value: "on", meaning: "enforced" }
+      - { value: "off", meaning: "not used" }
+    default: "on"
+    help: >-
+      MTA-STS (RFC 8461): a recipient domain's policy (`_mta-
+      sts.<domain>`, fetched over HTTPS with a verified certificate,
+      cached for its max_age) is enforced — only matching exchangers, a
+      verified certificate — in direct delivery. off = no lookup.
+    applies: [next-command, "restart:ao-mail.service"]
+  - key: mail.mta-sts.port
+    group: connections
+    scope: estate
+    store: env-file
+    file: config/mail/mail.env
+    env: AO_MAIL_MTA_STS_PORT
+    label: MTA-STS policy port
+    type: int
+    default: 443
+    help: >-
+      The HTTPS port of a policy host (mta-sts.<domain>); another only
+      for a test.
+    applies: [next-command, "restart:ao-mail.service"]
+  - key: mail.dane
+    group: security
+    scope: estate
+    store: env-file
+    file: config/mail/mail.env
+    env: AO_MAIL_DANE
+    label: DANE enforced
+    type: enum
+    values:
+      - { value: "on", meaning: "enforced" }
+      - { value: "off", meaning: "not used" }
+    default: "on"
+    help: >-
+      DANE (RFC 7672): when the resolver (mail.dns.resolver, the node's
+      validating resolver) says an exchanger's MX answer and TLSA
+      records are validated, its certificate must match a TLSA record.
+      off = no TLSA lookup.
+    applies: [next-command, "restart:ao-mail.service"]
+  - key: mail.tlsrpt
+    group: security
+    scope: estate
+    store: env-file
+    file: config/mail/mail.env
+    env: AO_MAIL_TLSRPT
+    label: TLS reports sent
+    type: enum
+    values:
+      - { value: "on", meaning: "enforced" }
+      - { value: "off", meaning: "not used" }
+    default: "on"
+    help: >-
+      TLS-RPT (RFC 8460): direct delivery's TLS results are counted per
+      day and recipient domain; a domain that publishes `_smtp._tls`
+      gets its daily report (mailto: through the relay, https: as a POST).
+    applies: [next-command, "restart:ao-mail.service"]
+  - key: mail.tlsrpt.org
+    group: security
+    scope: estate
+    store: env-file
+    file: config/mail/mail.env
+    env: AO_MAIL_TLSRPT_ORG
+    label: TLS report organisation
+    type: text
+    default: ""
+    help: >-
+      The organisation name in the TLS reports. Empty = the HELO name.
+    applies: [next-command, "restart:ao-mail.service"]
+  - key: mail.shaping.pause
+    group: connections
+    scope: estate
+    store: env-file
+    file: config/mail/mail.env
+    env: AO_MAIL_SHAPING_PAUSE
+    label: throttling pause (seconds)
+    type: int
+    default: 300
+    help: >-
+      A recipient domain that throttles (421, a 4xx naming a rate) is
+      not connected to for this many seconds (10 to 3600); the pause
+      doubles to an hour while the throttling goes on.
+    applies: [next-command, "restart:ao-mail.service"]
+  - key: mail.dsn.to-sender
+    group: connections
+    scope: estate
+    store: env-file
+    file: config/mail/mail.env
+    env: AO_MAIL_DSN_TO_SENDER
+    label: notices to the sender
+    type: enum
+    values:
+      - { value: "on", meaning: "enforced" }
+      - { value: "off", meaning: "not used" }
+    default: "on"
+    help: >-
+      Delivery status notifications (RFC 3464) to the envelope sender:
+      failed, delayed once, relayed on request (DSN NOTIFY). The
+      operators' notice (mail.bounce.to) is kept beside them.
+    applies: [next-command, "restart:ao-mail.service"]
+  - key: mail.dsn.delay-after
+    group: connections
+    scope: estate
+    store: env-file
+    file: config/mail/mail.env
+    env: AO_MAIL_DSN_DELAY_AFTER
+    label: delay notice after (seconds)
+    type: int
+    default: 14400
+    help: >-
+      A message still waiting after this many seconds brings its sender
+      one delay notice (NOTIFY DELAY, the default).
+    applies: [next-command, "restart:ao-mail.service"]
+  - key: mail.dns.dmarc-rua
+    group: security
+    scope: estate
+    store: env-file
+    file: config/mail/mail.env
+    env: AO_MAIL_DNS_DMARC_RUA
+    label: DMARC report mailbox
+    type: text
+    default: ""
+    help: >-
+      The mailbox (`mailto:` optional) the DMARC record `apply dns`
+      writes names for aggregate reports (rua). Empty = no rua: the
+      relay receives no mail.
+    applies: [next-command, "restart:ao-mail.service"]
+  - key: mail.dns.tlsrpt-rua
+    group: security
+    scope: estate
+    store: env-file
+    file: config/mail/mail.env
+    env: AO_MAIL_DNS_TLSRPT_RUA
+    label: TLS report mailbox
+    type: text
+    default: ""
+    help: >-
+      The mailbox the sender domain's `_smtp._tls` record names (where
+      others report the TLS of their mail to it). Empty = the record is
+      by hand.
+    applies: [next-command, "restart:ao-mail.service"]

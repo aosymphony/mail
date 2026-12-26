@@ -5,13 +5,13 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use mail_core::addr::Addr;
-use mail_core::config::{profile, Delivery, Direct, Dkim, Mode, Paths, Settings, Smarthost, TlsRule};
+use mail_core::config::{profile, Delivery, Direct, Dkim, Mode, Paths, Route, Rotation, Settings, Smarthost, TlsRule};
 use mail_core::deliver::{key_path, Deliverer};
 use mail_core::keystore::{self, KeyStore, Placed};
 use mail_core::queue::{now, Queued, RcptState, State, Store};
 use serde_json::{json, Value};
 
-use crate::{ModeArg, Output, StateArg, TlsArg, ViaArg, MESSAGES};
+use crate::{AlgorithmArg, ModeArg, Output, StateArg, TlsArg, ViaArg, MESSAGES};
 
 /// A failure: its exit code and its catalog message.
 pub struct Fail(pub u8, pub String);
@@ -80,6 +80,72 @@ pub struct SetDelivery {
     pub dkim_domain: String,
     pub dkim_selector: String,
     pub dkim_key_ref: String,
+    pub dkim_ed25519_selector: String,
+    pub dkim_ed25519_key_ref: String,
+    pub rate_per_minute: u32,
+    pub fallback_direct: bool,
+}
+
+/// A smarthost's parameters (set route, create smarthost).
+pub struct HostArgs {
+    pub provider: String,
+    pub host: String,
+    pub port: u16,
+    pub starttls: bool,
+    pub ssl: bool,
+    pub smtp_user: String,
+    pub password_ref: String,
+    pub rate_per_minute: u32,
+}
+
+/// The smarthost the parameters say: a profile's host, port and STARTTLS, or --host.
+fn smarthost_of(h: &HostArgs) -> Result<Smarthost, String> {
+    let name = if h.provider.is_empty() { "smtp".to_string() } else { h.provider.clone() };
+    let (host, port, starttls) = match (name.as_str(), profile(&name)) {
+        ("smtp", _) => (h.host.clone(), h.port, h.starttls),
+        (_, Some((ph, pp, ps, _))) => (if h.host.is_empty() { ph.to_string() } else { h.host.clone() }, if h.port == 0 { pp } else { h.port }, ps && h.starttls),
+        (other, None) => return Err(format!("--provider {other}: a profile is mailersend, or smtp for any SMTP server")),
+    };
+    if host.is_empty() {
+        return Err("--provider smtp needs --host (the smarthost)".into());
+    }
+    if !h.password_ref.is_empty() && !fndn_prim::secret::is_safe_ref(&h.password_ref) {
+        return Err("--password-ref: the password is named by a safe:// reference only (safe://<store>/<path>#<key>) — never a value".into());
+    }
+    let port = if port == 0 {
+        if h.ssl {
+            465
+        } else {
+            587
+        }
+    } else {
+        port
+    };
+    let p = Smarthost { name, host, port, starttls: starttls && !h.ssl, ssl: h.ssl, smtp_user: h.smtp_user.clone(), password_ref: h.password_ref.clone(), rate_per_minute: h.rate_per_minute };
+    p.check()?;
+    Ok(p)
+}
+
+fn host_text(p: &Smarthost) -> String {
+    format!(
+        "{} — {}:{} {}{}{}",
+        if p.name.is_empty() { "smtp" } else { &p.name },
+        p.host,
+        p.port,
+        if p.ssl {
+            "TLS from the first byte"
+        } else if p.starttls {
+            "STARTTLS (verified)"
+        } else {
+            "no TLS"
+        },
+        if p.smtp_user.is_empty() { String::new() } else { format!(", login {} (password {})", p.smtp_user, if p.password_ref.is_empty() { "none" } else { &p.password_ref }) },
+        if p.rate_per_minute > 0 { format!(", {} a minute", p.rate_per_minute) } else { String::new() }
+    )
+}
+
+fn host_json(p: &Smarthost) -> Value {
+    json!({"name": p.name, "host": p.host, "port": p.port, "starttls": p.starttls, "ssl": p.ssl, "smtp_user": p.smtp_user, "password_ref": p.password_ref, "rate_per_minute": p.rate_per_minute})
 }
 
 /// The delivery as JSON (references only, never a value).
@@ -94,9 +160,26 @@ fn delivery_json(env: &Env, d: &Delivery) -> Value {
         "helo": env.settings.helo,
     });
     if let Some(p) = &d.provider {
-        v["provider"] = json!({"name": p.name, "host": p.host, "port": p.port, "starttls": p.starttls, "ssl": p.ssl, "smtp_user": p.smtp_user, "password_ref": p.password_ref});
+        v["provider"] = host_json(p);
     }
+    v["fallbacks"] = Value::Array(d.fallbacks.iter().map(host_json).collect());
+    v["fallback_direct"] = Value::Bool(d.fallback_direct);
+    v["routes"] = Value::Array(d.routes.iter().map(route_json).collect());
+    v["dkim"]["ed25519_selector"] = json!(d.dkim.ed25519_selector);
+    v["dkim"]["rotations"] = serde_json::to_value(&d.dkim.rotations).unwrap_or(Value::Null);
     v
+}
+
+fn route_json(r: &Route) -> Value {
+    json!({"domain": r.domain, "mode": r.mode.word(), "provider": r.provider.as_ref().map(host_json)})
+}
+
+fn route_text(r: &Route) -> String {
+    match (&r.mode, &r.provider) {
+        (Mode::Direct, _) => format!("{:<28} direct", r.domain),
+        (_, Some(p)) => format!("{:<28} {}", r.domain, host_text(p)),
+        _ => format!("{:<28} the delivery's smarthosts", r.domain),
+    }
 }
 
 fn dkim_key_where(env: &Env, d: &Delivery) -> String {
@@ -133,13 +216,35 @@ fn delivery_text(env: &Env, d: &Delivery) -> String {
         }
         _ => t.push(format!("direct     MX lookup, port {}, TLS {}, {} a minute per recipient domain", env.settings.mx_port, d.direct.tls(&env.settings).word(), d.direct.rate(&env.settings))),
     }
+    for (i, f) in d.fallbacks.iter().enumerate() {
+        t.push(format!("fallback {} {}", i + 1, host_text(f)));
+    }
+    if d.mode == Mode::Provider && d.fallback_direct {
+        t.push("fallback   direct, when every smarthost failed for now".into());
+    }
+    for r in &d.routes {
+        t.push(format!("route      {}", route_text(r)));
+    }
     t.push(if d.dkim.domain.is_empty() { "dkim       none (no signature)".to_string() } else { format!("dkim       d={} s={} — key {}", d.dkim.domain, d.dkim.selector, dkim_key_where(env, d)) });
+    if !d.dkim.ed25519_selector.is_empty() {
+        t.push(format!("dkim       d={} s={} ed25519 — key {}", d.dkim.domain, d.dkim.ed25519_selector, if d.dkim.ed25519_key_ref.is_empty() { key_path(&env.paths, &d.dkim.domain, &d.dkim.ed25519_selector).display().to_string() } else { d.dkim.ed25519_key_ref.clone() }));
+    }
+    for r in &d.dkim.rotations {
+        t.push(format!("rotation   {} {} → {}: switch {} · old record until {}", r.algorithm, r.old_selector, r.new_selector, when(r.switch_at), when(r.retire_at)));
+    }
     t.push(format!("submit     {} (from {})", env.settings.submit_addr(), env.settings.allow.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(", ")));
     t.join("\n")
 }
 
+/// A time as a line says it (UTC).
+fn when(t: u64) -> String {
+    let f = time::macros::format_description!("[year]-[month]-[day] [hour]:[minute] UTC");
+    time::OffsetDateTime::from_unix_timestamp(t as i64).ok().and_then(|d| d.format(&f).ok()).unwrap_or_else(|| t.to_string())
+}
+
 pub fn set_delivery(env: &Env, a: SetDelivery, dry_run: bool, output: Output) -> Result<ExitCode, Fail> {
     let refuse = |r: &str| fail(3, 1002, &[("reason", r)]);
+    let before = Delivery::load(&env.settings.config_file).unwrap_or_default();
     let mode = match a.mode {
         ModeArg::Direct => Mode::Direct,
         ModeArg::Provider => Mode::Provider,
@@ -163,10 +268,10 @@ pub fn set_delivery(env: &Env, a: SetDelivery, dry_run: bool, output: Output) ->
         } else {
             port
         };
-        Some(Smarthost { name, host, port, starttls: starttls && !a.ssl, ssl: a.ssl, smtp_user: a.smtp_user.clone(), password_ref: a.password_ref.clone() })
+        Some(Smarthost { name, host, port, starttls: starttls && !a.ssl, ssl: a.ssl, smtp_user: a.smtp_user.clone(), password_ref: a.password_ref.clone(), rate_per_minute: a.rate_per_minute })
     } else {
-        if !a.host.is_empty() || !a.smtp_user.is_empty() || !a.password_ref.is_empty() || !a.provider.is_empty() {
-            return Err(refuse("--provider, --host, --smtp-user and --password-ref are provider mode's (--mode provider)"));
+        if !a.host.is_empty() || !a.smtp_user.is_empty() || !a.password_ref.is_empty() || !a.provider.is_empty() || a.rate_per_minute > 0 || a.fallback_direct {
+            return Err(refuse("--provider, --host, --smtp-user, --password-ref, --rate-per-minute and --fallback-direct are provider mode's (--mode provider)"));
         }
         None
     };
@@ -181,12 +286,21 @@ pub fn set_delivery(env: &Env, a: SetDelivery, dry_run: bool, output: Output) ->
         TlsArg::Opportunistic => Some(TlsRule::Opportunistic),
         TlsArg::Required => Some(TlsRule::Required),
     };
+    if !a.dkim_ed25519_key_ref.is_empty() {
+        fndn_prim::secret::SecretRef::parse(&a.dkim_ed25519_key_ref).map_err(|e| refuse(&format!("--dkim-ed25519-key-ref: {e}")))?;
+    }
     let selector = if a.dkim_selector.is_empty() && !a.dkim_domain.is_empty() { env.settings.dkim_selector.clone() } else { a.dkim_selector.clone() };
+    let dkim_domain = a.dkim_domain.to_ascii_lowercase();
+    // a rotation of the same domain stays (its old record is still to be removed)
+    let rotations = if before.dkim.domain == dkim_domain { before.dkim.rotations.clone() } else { Vec::new() };
     let d = Delivery {
         mode,
         provider,
         direct: Direct { tls, rate_per_domain: (a.rate_per_domain > 0).then_some(a.rate_per_domain) },
-        dkim: Dkim { domain: a.dkim_domain.to_ascii_lowercase(), selector, key_ref: a.dkim_key_ref.clone() },
+        dkim: Dkim { domain: dkim_domain, selector, key_ref: a.dkim_key_ref.clone(), ed25519_selector: a.dkim_ed25519_selector.clone(), ed25519_key_ref: a.dkim_ed25519_key_ref.clone(), rotations },
+        fallbacks: before.fallbacks.clone(),
+        fallback_direct: a.fallback_direct,
+        routes: before.routes.clone(),
     };
     d.check().map_err(|e| refuse(&e))?;
     let mut d = d;
@@ -207,6 +321,12 @@ pub fn set_delivery(env: &Env, a: SetDelivery, dry_run: bool, output: Output) ->
         return Ok(ExitCode::SUCCESS);
     }
     let mut key_note = Value::Null;
+    if !d.dkim.ed25519_selector.is_empty() && d.dkim.ed25519_key_ref.is_empty() {
+        match keystore::place_alg(&env.paths, &env.settings, &d.dkim.domain, &d.dkim.ed25519_selector, "ed25519").map_err(|e| refuse(&e))? {
+            Placed::InSafe(r) | Placed::StoredInSafe { reference: r, .. } => d.dkim.ed25519_key_ref = r,
+            Placed::InFile { path, why, .. } => eprintln!("{}", msg(1014, &[("path", &path.display().to_string()), ("reason", &mail_core::addr::redact(&why))])),
+        }
+    }
     if place_key {
         match keystore::place(&env.paths, &env.settings, &d.dkim.domain, &d.dkim.selector).map_err(|e| refuse(&e))? {
             Placed::InSafe(r) => {
@@ -224,6 +344,7 @@ pub fn set_delivery(env: &Env, a: SetDelivery, dry_run: bool, output: Output) ->
         }
     }
     mail_core::deliver::dkim_key(&env.paths, &d).map_err(|e| refuse(&e))?;
+    mail_core::deliver::signing_keys(&env.paths, &d, now()).map_err(|e| refuse(&e))?;
     d.save(&env.settings.config_file).map_err(|e| refuse(&e))?;
     env.audit(json!({"at": mail_core::audit::now(), "by": mail_core::audit::account(), "action": "delivery-set", "mode": d.mode.word(), "provider": d.provider.as_ref().map(|p| p.host.clone()), "dkim": d.dkim.domain, "key": key_note.get("store").cloned().unwrap_or(Value::Null), "key_generated": key_note.get("generated").cloned().unwrap_or(Value::Bool(false))}));
     if d.mode == Mode::Direct {
@@ -304,7 +425,20 @@ fn needed(env: &Env, domain: &str) -> Result<Vec<mail_core::records::Needed>, Fa
         Err(e) if d.dkim.domain == domain => return Err(fail(3, 1009, &[("reason", &e)])),
         Err(_) => None,
     };
-    let mut n = mail_core::records::needed(&domain, &d, &env.settings, rec);
+    let mut extra: Vec<mail_core::records::DkimExtra> = Vec::new();
+    if d.dkim.domain == domain && !d.dkim.ed25519_selector.is_empty() {
+        let v = mail_core::deliver::key_record(&env.paths, &d, "ed25519", &d.dkim.ed25519_selector, &d.dkim.ed25519_key_ref).map_err(|e| fail(3, 1009, &[("reason", &e)]))?;
+        extra.push(("dkim-ed25519".into(), d.dkim.ed25519_selector.clone(), v, "the public half of the relay's Ed25519 DKIM key (the second signature, RFC 8463)".into()));
+    }
+    let t = now();
+    for r in d.dkim.rotations.iter().filter(|_| d.dkim.domain == domain) {
+        if t < r.retire_at {
+            extra.push(("dkim-old".into(), r.old_selector.clone(), r.old_record.clone(), format!("the key rotated out: {} until {}, its record kept until {} so the mail it signed still verifies", if t < r.switch_at { "it signs" } else { "it signed" }, when(r.switch_at), when(r.retire_at))));
+        } else {
+            extra.push(("dkim-retired".into(), r.old_selector.clone(), r.old_record.clone(), "the overlap is over: the old key's record is removed (`apply dns`)".into()));
+        }
+    }
+    let mut n = mail_core::records::needed_with(&domain, &d, &env.settings, rec, &extra);
     if let Ok(r) = mail_core::dns::Resolver::new(&env.settings.resolver, Duration::from_secs(5)) {
         mail_core::records::check(&mut n, &r);
     }
@@ -341,6 +475,7 @@ pub fn apply_dns(env: &Env, domain: &str, zone: &str, approval: &str, dry_run: b
     let zone = if zone.is_empty() { domain.clone() } else { zone.trim_end_matches('.').to_ascii_lowercase() };
     let aoex = std::env::var("AO_MAIL_DNSM_AOEX").ok().filter(|v| !v.is_empty()).unwrap_or_else(|| "aoex".into());
     let mut done = Vec::new();
+    let mut retired: Vec<String> = Vec::new();
     let mut bad = 0;
     for r in &n {
         let row = |what: &str, detail: &str| json!({"kind": r.kind, "name": r.name, "value": r.value, "state": r.state, "action": what, "detail": detail});
@@ -349,6 +484,33 @@ pub fn apply_dns(env: &Env, domain: &str, zone: &str, approval: &str, dry_run: b
             continue;
         }
         match r.state.as_str() {
+            "gone" => done.push(row("gone", "")),
+            "retire" => {
+                let mut cmd = std::process::Command::new(&aoex);
+                cmd.args(["dnsm", "delete", "record", "--zone", &zone, "--name", &format!("{}.", r.name), "--type", "TXT", "--value", &r.value, "--dry-run", if dry_run { "true" } else { "false" }]);
+                if !approval.is_empty() {
+                    cmd.args(["--changes-approval", approval]);
+                }
+                match cmd.output() {
+                    Ok(o) if o.status.success() => {
+                        if !dry_run {
+                            retired.push(r.name.split("._domainkey.").next().unwrap_or("").to_string());
+                        }
+                        done.push(row(if dry_run { "would remove" } else { "removed" }, String::from_utf8_lossy(&o.stdout).trim()))
+                    }
+                    Ok(o) => {
+                        bad += 1;
+                        let e = String::from_utf8_lossy(&o.stderr).trim().to_string();
+                        eprintln!("{}", msg(1011, &[("name", &r.name), ("what", &format!("dnsm did not remove it: {e}"))]));
+                        done.push(row("refused by dnsm", &e));
+                    }
+                    Err(e) => {
+                        bad += 1;
+                        done.push(row("dnsm not run", &e.to_string()));
+                        eprintln!("{}", msg(1011, &[("name", &r.name), ("what", &format!("dnsm could not be run ({aoex}): {e}"))]));
+                    }
+                }
+            }
             "present" => done.push(row("present", "")),
             "differs" => {
                 eprintln!(
@@ -380,8 +542,16 @@ pub fn apply_dns(env: &Env, domain: &str, zone: &str, approval: &str, dry_run: b
             }
         }
     }
+    if !dry_run && !retired.is_empty() {
+        // the rotations whose old record is gone leave the delivery file
+        if let Ok(mut d) = env.delivery() {
+            let t = now();
+            d.dkim.rotations.retain(|r| !(t >= r.retire_at && retired.contains(&r.old_selector)));
+            let _ = d.save(&env.settings.config_file);
+        }
+    }
     if !dry_run {
-        env.audit(json!({"at": mail_core::audit::now(), "by": mail_core::audit::account(), "action": "dns-applied", "domain": domain, "zone": zone, "added": done.iter().filter(|d| d["action"] == "added").count(), "refused": bad}));
+        env.audit(json!({"at": mail_core::audit::now(), "by": mail_core::audit::account(), "action": "dns-applied", "domain": domain, "zone": zone, "added": done.iter().filter(|d| d["action"] == "added").count(), "removed": retired.len(), "refused": bad}));
     }
     let mut t =
         vec![if dry_run { msg(8120, &[("command", "apply dns"), ("summary", "the records dnsm would add (its own dry run)")]) } else { format!("apply dns {domain}: through dnsm, zone {zone}") }];
@@ -617,6 +787,209 @@ pub fn drop_message(env: &Env, id: &str, dry_run: bool) -> Result<ExitCode, Fail
     Ok(ExitCode::SUCCESS)
 }
 
+pub fn set_route(env: &Env, domain: &str, mode: ModeArg, h: HostArgs, dry_run: bool, output: Output) -> Result<ExitCode, Fail> {
+    let refuse = |r: &str| fail(3, 1002, &[("reason", r)]);
+    let dom = domain.trim().trim_end_matches('.').to_ascii_lowercase();
+    let base = dom.trim_start_matches('.');
+    mail_core::addr::check_domain(&mail_core::idn::to_ascii(base).map_err(|e| refuse(&e))?).map_err(|e| refuse(&format!("--domain: {e}")))?;
+    let dom = if dom.starts_with('.') { format!(".{}", mail_core::idn::to_ascii(base).unwrap_or_default()) } else { mail_core::idn::to_ascii(&dom).unwrap_or_default() };
+    let mode = match mode {
+        ModeArg::Direct => Mode::Direct,
+        ModeArg::Provider => Mode::Provider,
+    };
+    let provider = if mode == Mode::Provider && (!h.host.is_empty() || !h.provider.is_empty()) {
+        Some(smarthost_of(&h).map_err(|e| refuse(&e))?)
+    } else if mode == Mode::Direct && (!h.host.is_empty() || !h.provider.is_empty() || !h.smtp_user.is_empty() || !h.password_ref.is_empty()) {
+        return Err(refuse("--provider, --host, --smtp-user and --password-ref are a provider route's (--mode provider)"));
+    } else {
+        None
+    };
+    let mut d = env.delivery()?;
+    let route = Route { domain: dom.clone(), mode, provider };
+    d.routes.retain(|r| r.domain != dom);
+    d.routes.push(route.clone());
+    d.routes.sort_by(|a, b| a.domain.cmp(&b.domain));
+    d.check().map_err(|e| refuse(&e))?;
+    let v = json!({"dry_run": dry_run, "route": route_json(&route)});
+    if dry_run {
+        out(output, &v, &format!("{}\nroute      {}", msg(8120, &[("command", "set route"), ("summary", "the route would be")]), route_text(&route)));
+        return Ok(ExitCode::SUCCESS);
+    }
+    d.save(&env.settings.config_file).map_err(|e| refuse(&e))?;
+    env.audit(json!({"at": mail_core::audit::now(), "by": mail_core::audit::account(), "action": "route-set", "domain": dom, "mode": mode.word(), "provider": route.provider.as_ref().map(|p| p.at())}));
+    out(output, &v, &format!("{}\nroute      {}", msg(1018, &[("domain", &dom), ("way", mode.word())]), route_text(&route)));
+    Ok(ExitCode::SUCCESS)
+}
+
+pub fn delete_route(env: &Env, domain: &str, dry_run: bool) -> Result<ExitCode, Fail> {
+    let dom = domain.trim().trim_end_matches('.').to_ascii_lowercase();
+    let mut d = env.delivery()?;
+    let Some(r) = d.routes.iter().find(|r| r.domain == dom).cloned() else { return Err(fail(3, 1020, &[("what", &format!("no route for {dom}"))])) };
+    if dry_run {
+        println!("{}", msg(8120, &[("command", "delete route"), ("summary", &format!("the route {} would go; its mail goes the delivery's way ({})", route_text(&r), d.mode.word()))]));
+        return Ok(ExitCode::SUCCESS);
+    }
+    d.routes.retain(|x| x.domain != dom);
+    d.save(&env.settings.config_file).map_err(|e| fail(3, 1002, &[("reason", &e)]))?;
+    env.audit(json!({"at": mail_core::audit::now(), "by": mail_core::audit::account(), "action": "route-deleted", "domain": dom}));
+    println!("{}", msg(1019, &[("what", &format!("the route for {dom} is deleted; its mail goes the delivery's way ({})", d.mode.word()))]));
+    Ok(ExitCode::SUCCESS)
+}
+
+pub fn create_smarthost(env: &Env, h: HostArgs, dry_run: bool, output: Output) -> Result<ExitCode, Fail> {
+    let refuse = |r: &str| fail(3, 1002, &[("reason", r)]);
+    let p = smarthost_of(&h).map_err(|e| refuse(&e))?;
+    let mut d = env.delivery()?;
+    if d.smarthosts().iter().any(|x| x.host == p.host && x.port == p.port) {
+        return Err(refuse(&format!("{} is in the order already (`aoex mail show routes`)", p.at())));
+    }
+    d.fallbacks.push(p.clone());
+    d.check().map_err(|e| refuse(&e))?;
+    let place = d.fallbacks.len();
+    let v = json!({"dry_run": dry_run, "fallback": place, "smarthost": host_json(&p)});
+    if dry_run {
+        out(output, &v, &msg(8120, &[("command", "create smarthost"), ("summary", &format!("{} would be fallback {place}", host_text(&p)))]));
+        return Ok(ExitCode::SUCCESS);
+    }
+    d.save(&env.settings.config_file).map_err(|e| refuse(&e))?;
+    env.audit(json!({"at": mail_core::audit::now(), "by": mail_core::audit::account(), "action": "smarthost-created", "smarthost": p.at(), "place": place}));
+    out(output, &v, &msg(1019, &[("what", &format!("smarthost {} is fallback {place}: tried after the ones before it", host_text(&p)))]));
+    Ok(ExitCode::SUCCESS)
+}
+
+pub fn delete_smarthost(env: &Env, host: &str, port: u16, dry_run: bool) -> Result<ExitCode, Fail> {
+    let mut d = env.delivery()?;
+    let hit = |x: &Smarthost| x.host.eq_ignore_ascii_case(host) && (port == 0 || x.port == port);
+    let gone: Vec<Smarthost> = d.fallbacks.iter().filter(|x| hit(x)).cloned().collect();
+    if gone.is_empty() {
+        return Err(fail(3, 1020, &[("what", &format!("no further smarthost {host}{} (the provider itself is `set delivery`'s)", if port > 0 { format!(":{port}") } else { String::new() }))]));
+    }
+    let list = gone.iter().map(|p| p.at()).collect::<Vec<_>>().join(", ");
+    if dry_run {
+        println!("{}", msg(8120, &[("command", "delete smarthost"), ("summary", &format!("{list} would leave the order"))]));
+        return Ok(ExitCode::SUCCESS);
+    }
+    d.fallbacks.retain(|x| !hit(x));
+    d.save(&env.settings.config_file).map_err(|e| fail(3, 1002, &[("reason", &e)]))?;
+    env.audit(json!({"at": mail_core::audit::now(), "by": mail_core::audit::account(), "action": "smarthost-deleted", "smarthost": list}));
+    println!("{}", msg(1019, &[("what", &format!("{list} left the order"))]));
+    Ok(ExitCode::SUCCESS)
+}
+
+pub fn show_routes(env: &Env, output: Output) -> Result<ExitCode, Fail> {
+    let d = env.delivery()?;
+    let hosts = d.smarthosts();
+    let mut t = vec![format!("delivery   {}", d.mode.word())];
+    if d.mode == Mode::Provider {
+        if hosts.is_empty() {
+            t.push("order      no smarthost: nothing leaves (`aoex mail set delivery --mode provider …`)".into());
+        }
+        for (i, p) in hosts.iter().enumerate() {
+            t.push(format!("{}. {}", i + 1, host_text(p)));
+        }
+        if d.fallback_direct {
+            t.push(format!("{}. direct to the recipients' exchangers", hosts.len() + 1));
+        }
+    } else {
+        t.push("order      direct to the recipients' exchangers".into());
+        for (i, p) in d.fallbacks.iter().enumerate() {
+            t.push(format!("fallback {} {} (for provider routes and provider mode)", i + 1, host_text(p)));
+        }
+    }
+    if d.routes.is_empty() {
+        t.push("routes     none: every recipient domain goes the delivery's way".into());
+    }
+    for r in &d.routes {
+        t.push(format!("route      {}", route_text(r)));
+    }
+    let v = json!({"mode": d.mode.word(), "smarthosts": hosts.iter().map(host_json).collect::<Vec<_>>(), "fallback_direct": d.fallback_direct, "routes": d.routes.iter().map(route_json).collect::<Vec<_>>()});
+    out(output, &v, &t.join("\n"));
+    Ok(ExitCode::SUCCESS)
+}
+
+pub fn show_metrics(env: &Env) -> Result<ExitCode, Fail> {
+    let Some(a) = &env.settings.health_listen else { return Err(fail(1, 1024, &[("reason", "mail.health.listen is off")])) };
+    match mail_core::health::http_get(&format!("http://{a}/metrics"), Duration::from_secs(3)) {
+        Ok((200, body)) => {
+            print!("{body}");
+            Ok(ExitCode::SUCCESS)
+        }
+        Ok((code, _)) => Err(fail(1, 1024, &[("reason", &format!("http://{a}/metrics answered {code}"))])),
+        Err(e) => Err(fail(1, 1024, &[("reason", &format!("http://{a}/metrics: {e} — is the relay running (`aoex mail show status`)?"))])),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn rotate_key(env: &Env, domain: &str, algorithm: AlgorithmArg, selector: &str, switch_after: u64, overlap: u64, dry_run: bool, output: Output) -> Result<ExitCode, Fail> {
+    let refuse = |r: &str| fail(3, 1002, &[("reason", r)]);
+    let domain = domain.trim().trim_end_matches('.').to_ascii_lowercase();
+    let mut d = env.delivery()?;
+    if d.dkim.domain != domain {
+        return Err(refuse(&format!("{domain} has no DKIM signer — `aoex mail set delivery --dkim-domain {domain} …` first")));
+    }
+    if selector.is_empty() || !selector.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.') {
+        return Err(refuse("--selector: letters, digits, hyphens and dots"));
+    }
+    let in_use: Vec<&str> = [d.dkim.selector.as_str(), d.dkim.ed25519_selector.as_str()].into_iter().chain(d.dkim.rotations.iter().map(|r| r.old_selector.as_str())).filter(|s| !s.is_empty()).collect();
+    if in_use.contains(&selector) {
+        return Err(refuse(&format!("the selector {selector} is in use")));
+    }
+    let alg = match algorithm {
+        AlgorithmArg::Rsa => "rsa",
+        AlgorithmArg::Ed25519 => "ed25519",
+    };
+    if d.dkim.rotations.iter().any(|r| r.algorithm == alg && now() < r.switch_at) {
+        return Err(refuse(&format!("a rotation of the {alg} key waits for its switch — rotate again after it")));
+    }
+    let (old_sel, old_ref) = match alg {
+        "rsa" => (d.dkim.selector.clone(), d.dkim.key_ref.clone()),
+        _ => (d.dkim.ed25519_selector.clone(), d.dkim.ed25519_key_ref.clone()),
+    };
+    let adding = old_sel.is_empty();
+    let t = now();
+    let switch_at = if adding { t } else { t + switch_after * 3600 };
+    let retire_at = switch_at + overlap * 3600;
+    let new_name = format!("{selector}._domainkey.{domain}");
+    let v = json!({"dry_run": dry_run, "domain": domain, "algorithm": alg, "old_selector": old_sel, "new_selector": selector, "record": new_name, "switch_at": switch_at, "retire_at": if adding { Value::Null } else { json!(retire_at) }});
+    if dry_run {
+        let summary = if adding {
+            format!("an {alg} key would be generated under {new_name} and sign beside the RSA one at once (publish its record first)")
+        } else {
+            format!("a new {alg} key under {new_name}: its record to publish now, it signs from {}, the record of {old_sel} goes after {}", when(switch_at), when(retire_at))
+        };
+        out(output, &v, &msg(8120, &[("command", "rotate key"), ("summary", &summary)]));
+        return Ok(ExitCode::SUCCESS);
+    }
+    let old_record = if adding { String::new() } else { mail_core::deliver::key_record(&env.paths, &d, alg, &old_sel, &old_ref).map_err(|e| refuse(&e))? };
+    let new_ref = match keystore::place_alg(&env.paths, &env.settings, &domain, selector, alg).map_err(|e| refuse(&e))? {
+        Placed::InSafe(r) | Placed::StoredInSafe { reference: r, .. } => r,
+        Placed::InFile { path, why, .. } => {
+            eprintln!("{}", msg(1014, &[("path", &path.display().to_string()), ("reason", &mail_core::addr::redact(&why))]));
+            String::new()
+        }
+    };
+    match alg {
+        "rsa" => {
+            d.dkim.selector = selector.to_string();
+            d.dkim.key_ref = new_ref;
+        }
+        _ => {
+            d.dkim.ed25519_selector = selector.to_string();
+            d.dkim.ed25519_key_ref = new_ref;
+        }
+    }
+    if !adding {
+        d.dkim.rotations.push(Rotation { algorithm: alg.into(), old_selector: old_sel.clone(), old_key_ref: old_ref, old_record, new_selector: selector.to_string(), switch_at, retire_at });
+    }
+    d.check().map_err(|e| refuse(&e))?;
+    mail_core::deliver::signing_keys(&env.paths, &d, now()).map_err(|e| refuse(&e))?;
+    d.save(&env.settings.config_file).map_err(|e| refuse(&e))?;
+    env.audit(json!({"at": mail_core::audit::now(), "by": mail_core::audit::account(), "action": "key-rotated", "domain": domain, "algorithm": alg, "old": old_sel, "new": selector, "switch_at": switch_at, "retire_at": retire_at}));
+    let text = msg(1023, &[("domain", &domain), ("algorithm", alg), ("old", if adding { "none" } else { &old_sel }), ("new", selector), ("name", &new_name), ("switch", &when(switch_at)), ("retire", &if adding { "—".to_string() } else { when(retire_at) })]);
+    out(output, &v, &text);
+    Ok(ExitCode::SUCCESS)
+}
+
 pub fn serve(env: Env) -> Result<ExitCode, Fail> {
     mail_core::serve::run(env.paths, env.settings).map_err(|e| fail(3, 1010, &[("reason", &e)]))?;
     Ok(ExitCode::SUCCESS)
@@ -640,6 +1013,18 @@ mod tests {
         assert!(!r.ready, "show_status ready false when the health listener does not answer");
         // answering, no health listener set, or health 200: ready
         assert!(Relay::of(true, None).ready && Relay::of(true, Some(&json!({"code": 200}))).ready);
+    }
+
+    #[test]
+    fn a_smarthost_from_its_parameters_profile_port_and_reference() {
+        let h = |provider: &str, host: &str, port: u16, ssl: bool, pw: &str| HostArgs { provider: provider.into(), host: host.into(), port, starttls: true, ssl, smtp_user: if pw.is_empty() { String::new() } else { "u".into() }, password_ref: pw.into(), rate_per_minute: 0 };
+        let p = smarthost_of(&h("mailersend", "", 0, false, "")).unwrap();
+        assert_eq!((p.host.as_str(), p.port, p.starttls), ("smtp.mailersend.net", 587, true));
+        assert_eq!(smarthost_of(&h("smtp", "smtp.example.org", 0, true, "")).unwrap().port, 465, "--ssl true: 465, no STARTTLS");
+        assert!(smarthost_of(&h("smtp", "", 0, false, "")).unwrap_err().contains("--host"));
+        assert!(smarthost_of(&h("smtp", "x.example.org", 0, false, "hunter2")).unwrap_err().contains("safe://"));
+        assert!(smarthost_of(&h("other", "x.example.org", 0, false, "")).is_err());
+        assert_eq!(when(0), "1970-01-01 00:00 UTC");
     }
 
     #[test]

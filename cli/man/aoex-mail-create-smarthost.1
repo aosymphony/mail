@@ -1,0 +1,91 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH aoex-mail-create-smarthost 1  "aoex-mail-create-smarthost " 
+.SH NAME
+aoex\-mail\-create\-smarthost \- A further smarthost, tried after the provider and the ones before it when they do not answer or answer 4xx for the whole message (failover)
+.SH SYNOPSIS
+\fBaoex\-mail\-create\-smarthost\fR [\fB\-\-provider\fR] [\fB\-\-host\fR] [\fB\-\-port\fR] [\fB\-\-starttls\fR] [\fB\-\-ssl\fR] [\fB\-\-smtp\-user\fR] [\fB\-\-password\-ref\fR] [\fB\-\-rate\-per\-minute\fR] [\fB\-\-dry\-run\fR] [\fB\-\-output\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+A further smarthost, tried after the provider and the ones before it when they do not answer or answer 4xx for the whole message (failover).
+.PP
+Appended at the end of the order (`show routes`). Its password is a safe:// reference only, resolved at send time. Audited. Exit 0; 3 refused (no host, a password that is no reference, the same host and port twice).
+.SH OPTIONS
+.TP
+\fB\-\-provider\fR \fI<PROVIDER>\fR [default: ]
+The profile: mailersend (its host, port 587, STARTTLS) or smtp (any SMTP server: \-\-host); empty = smtp
+.TP
+\fB\-\-host\fR \fI<HOST>\fR [default: ]
+The smarthost\*(Aqs host name; empty = the profile\*(Aqs
+.TP
+\fB\-\-port\fR \fI<PORT>\fR [default: 0]
+The smarthost\*(Aqs port; 0 = the profile\*(Aqs, else 587 (465 with \-\-ssl true)
+.TP
+\fB\-\-starttls\fR \fI<STARTTLS>\fR [default: true]
+true = STARTTLS after connecting (the certificate verified)
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+true
+.IP \(bu 2
+false
+.RE
+.TP
+\fB\-\-ssl\fR \fI<SSL>\fR [default: false]
+true = TLS from the first byte (port 465); not with \-\-starttls true
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+true
+.IP \(bu 2
+false
+.RE
+.TP
+\fB\-\-smtp\-user\fR \fI<SMTP_USER>\fR [default: ]
+The smarthost\*(Aqs login; empty = it asks none
+.TP
+\fB\-\-password\-ref\fR \fI<PASSWORD_REF>\fR [default: ]
+The login\*(Aqs password BY REFERENCE: safe://<store>/<path>#<key>; empty = none
+.TP
+\fB\-\-rate\-per\-minute\fR \fI<RATE_PER_MINUTE>\fR [default: 0]
+Messages per minute through it (its own limit); 0 (the default) = no limit
+.TP
+\fB\-\-dry\-run\fR [\fI<DRY_RUN>\fR] [default: false]
+true = say where it would go in the order, change nothing; false (the default) = add it
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+true
+.IP \(bu 2
+false
+.RE
+.TP
+\fB\-\-output\fR \fI<OUTPUT>\fR [default: text]
+text for a person, json for a program, yaml
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+text
+.IP \(bu 2
+json
+.IP \(bu 2
+yaml
+.RE
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.SH EXTRA
+Examples:
+  aoex mail create smarthost \-\-host smtp2.example.net \-\-port 587 \-\-smtp\-user relay \-\-password\-ref safe://bao/kv/ao/mail/smtp2#password
+  aoex mail create smarthost \-\-provider mailersend \-\-smtp\-user MS_x@aomation.net \-\-password\-ref safe://bao/kv/ao/mail/ms2#password \-\-dry\-run true

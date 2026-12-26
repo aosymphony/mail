@@ -10,7 +10,13 @@
 //! - `show dns` — the DKIM, SPF and DMARC records a sender domain needs and
 //!   whether it publishes them; `apply dns` — the missing ones written
 //!   through dnsm (a dry run unless --dry-run false).
-//! - `show status` — the relay daemon, its health, its queue.
+//! - `set route`, `delete route`, `create smarthost`, `delete smarthost`,
+//!   `show routes` — a recipient domain's own way, further smarthosts in
+//!   order (failover), the order the relay tries.
+//! - `rotate key` — a new DKIM key under a new selector (RSA or Ed25519),
+//!   the old one kept until the overlap is over.
+//! - `show status` — the relay daemon, its health, its queue; `show
+//!   metrics` — the delivery metrics the daemon serves.
 //! - `serve` — the daemon (the unit ao-mail).
 //!
 //! Exit: 0 · 1 the test mail or a record not delivered/written · 2 usage ·
@@ -69,6 +75,16 @@ enum Top {
     Apply {
         #[command(subcommand)]
         cmd: ApplyCmd,
+    },
+    /// Create: smarthost — a further smarthost after the provider (failover, in order).
+    Create {
+        #[command(subcommand)]
+        cmd: CreateCmd,
+    },
+    /// Rotate: key — a new DKIM key under a new selector, the old one kept until the overlap is over.
+    Rotate {
+        #[command(subcommand)]
+        cmd: RotateCmd,
     },
     /// Run the relay: the submission listener, the delivery worker, the health answers (the unit ao-mail).
     ///
@@ -196,7 +212,150 @@ enum SetCmd {
         /// The DKIM private key by reference (PKCS#8 PEM); empty = the key the relay generates and keeps in safe (a file under $AO_DATA/mail/dkim while safe is unavailable).
         #[arg(long = "dkim-key-ref", value_name = "DKIM_KEY_REF", default_value = "")]
         dkim_key_ref: String,
+        /// A second DKIM signature by an Ed25519 key (RFC 8463) under this selector; empty = RSA only. The key is generated and kept in safe like the RSA one, or --dkim-ed25519-key-ref names one.
+        #[arg(long = "dkim-ed25519-selector", value_name = "DKIM_ED25519_SELECTOR", default_value = "")]
+        dkim_ed25519_selector: String,
+        /// The Ed25519 private key by reference (PKCS#8 PEM); empty = generated.
+        #[arg(long = "dkim-ed25519-key-ref", value_name = "DKIM_ED25519_KEY_REF", default_value = "")]
+        dkim_ed25519_key_ref: String,
+        /// Provider mode: messages per minute through the smarthost (its own limit; the rest wait); 0 (the default) = no limit.
+        #[arg(long = "rate-per-minute", value_name = "RATE_PER_MINUTE", default_value_t = 0)]
+        rate_per_minute: u32,
+        /// Provider mode: true = when every smarthost failed for now, deliver directly to the recipients' exchangers instead of waiting; false (the default) = wait.
+        #[arg(long = "fallback-direct", value_name = "FALLBACK_DIRECT", default_value_t = false, action = clap::ArgAction::Set)]
+        fallback_direct: bool,
         #[arg(long = "dry-run", value_name = "DRY_RUN", num_args = 0..=1, default_missing_value = "true", action = clap::ArgAction::Set, default_value_t = false, help = "true = say what would be set (and where the DKIM key would be kept), change nothing; false (the default) = set it")]
+        dry_run: bool,
+        /// text for a person, json for a program, yaml.
+        #[arg(long, value_enum, value_name = "OUTPUT", default_value = "text")]
+        output: Output,
+    },
+    /// A recipient domain's own way: direct, or through a smarthost of its own (or the delivery's smarthosts) — whatever the delivery's mode.
+    ///
+    /// --domain example.org takes that domain; .example.org every domain
+    /// below it (an exact route wins). A route replaces the domain's route
+    /// of before; the routes, further smarthosts and DKIM rotations are kept
+    /// by `set delivery`. The running relay reads it at its next delivery.
+    /// Audited. Exit 0; 3 refused (a password that is no safe:// reference,
+    /// provider mode without a smarthost).
+    #[command(
+        after_long_help = "Examples:\n  aoex mail set route --domain example.org --mode direct\n  aoex mail set route --domain .example.com --mode provider --provider smtp --host smtp.example.net --port 587\n  aoex mail set route --domain example.org --mode direct --dry-run true"
+    )]
+    Route {
+        /// The recipient domain (example.org), or .example.org for every domain below it.
+        #[arg(long, value_name = "DOMAIN", required = true)]
+        domain: String,
+        /// direct = to the domain's exchangers; provider = a smarthost (--host, or the delivery's smarthosts when none is named).
+        #[arg(long, value_enum, value_name = "MODE", required = true)]
+        mode: ModeArg,
+        /// The route's smarthost profile: mailersend or smtp (--host); empty = the delivery's smarthosts (provider mode).
+        #[arg(long, value_name = "PROVIDER", default_value = "")]
+        provider: String,
+        /// The route's smarthost; empty = the profile's, or the delivery's smarthosts.
+        #[arg(long, value_name = "HOST", default_value = "")]
+        host: String,
+        /// The smarthost's port; 0 = the profile's, else 587 (465 with --ssl true).
+        #[arg(long, value_name = "PORT", default_value_t = 0)]
+        port: u16,
+        /// true = STARTTLS after connecting (the certificate verified).
+        #[arg(long, value_name = "STARTTLS", default_value_t = true, action = clap::ArgAction::Set)]
+        starttls: bool,
+        /// true = TLS from the first byte (port 465); not with --starttls true.
+        #[arg(long, value_name = "SSL", default_value_t = false, action = clap::ArgAction::Set)]
+        ssl: bool,
+        /// The smarthost's login; empty = it asks none.
+        #[arg(long = "smtp-user", value_name = "SMTP_USER", default_value = "")]
+        smtp_user: String,
+        /// The login's password BY REFERENCE: safe://<store>/<path>#<key>; empty = none.
+        #[arg(long = "password-ref", value_name = "PASSWORD_REF", default_value = "")]
+        password_ref: String,
+        #[arg(long = "dry-run", value_name = "DRY_RUN", num_args = 0..=1, default_missing_value = "true", action = clap::ArgAction::Set, default_value_t = false, help = "true = say what the route would be, change nothing; false (the default) = set it")]
+        dry_run: bool,
+        /// text for a person, json for a program, yaml.
+        #[arg(long, value_enum, value_name = "OUTPUT", default_value = "text")]
+        output: Output,
+    },
+}
+
+#[derive(Subcommand)]
+enum CreateCmd {
+    /// A further smarthost, tried after the provider and the ones before it when they do not answer or answer 4xx for the whole message (failover).
+    ///
+    /// Appended at the end of the order (`show routes`). Its password is a
+    /// safe:// reference only, resolved at send time. Audited. Exit 0; 3
+    /// refused (no host, a password that is no reference, the same host
+    /// and port twice).
+    #[command(after_long_help = "Examples:\n  aoex mail create smarthost --host smtp2.example.net --port 587 --smtp-user relay --password-ref safe://bao/kv/ao/mail/smtp2#password\n  aoex mail create smarthost --provider mailersend --smtp-user MS_x@aomation.net --password-ref safe://bao/kv/ao/mail/ms2#password --dry-run true")]
+    Smarthost {
+        /// The profile: mailersend (its host, port 587, STARTTLS) or smtp (any SMTP server: --host); empty = smtp.
+        #[arg(long, value_name = "PROVIDER", default_value = "")]
+        provider: String,
+        /// The smarthost's host name; empty = the profile's.
+        #[arg(long, value_name = "HOST", default_value = "")]
+        host: String,
+        /// The smarthost's port; 0 = the profile's, else 587 (465 with --ssl true).
+        #[arg(long, value_name = "PORT", default_value_t = 0)]
+        port: u16,
+        /// true = STARTTLS after connecting (the certificate verified).
+        #[arg(long, value_name = "STARTTLS", default_value_t = true, action = clap::ArgAction::Set)]
+        starttls: bool,
+        /// true = TLS from the first byte (port 465); not with --starttls true.
+        #[arg(long, value_name = "SSL", default_value_t = false, action = clap::ArgAction::Set)]
+        ssl: bool,
+        /// The smarthost's login; empty = it asks none.
+        #[arg(long = "smtp-user", value_name = "SMTP_USER", default_value = "")]
+        smtp_user: String,
+        /// The login's password BY REFERENCE: safe://<store>/<path>#<key>; empty = none.
+        #[arg(long = "password-ref", value_name = "PASSWORD_REF", default_value = "")]
+        password_ref: String,
+        /// Messages per minute through it (its own limit); 0 (the default) = no limit.
+        #[arg(long = "rate-per-minute", value_name = "RATE_PER_MINUTE", default_value_t = 0)]
+        rate_per_minute: u32,
+        #[arg(long = "dry-run", value_name = "DRY_RUN", num_args = 0..=1, default_missing_value = "true", action = clap::ArgAction::Set, default_value_t = false, help = "true = say where it would go in the order, change nothing; false (the default) = add it")]
+        dry_run: bool,
+        /// text for a person, json for a program, yaml.
+        #[arg(long, value_enum, value_name = "OUTPUT", default_value = "text")]
+        output: Output,
+    },
+}
+
+/// The algorithm of a DKIM key.
+#[derive(Clone, Copy, ValueEnum, PartialEq, Eq, Debug)]
+pub(crate) enum AlgorithmArg {
+    Rsa,
+    Ed25519,
+}
+
+#[derive(Subcommand)]
+enum RotateCmd {
+    /// A new DKIM key for the sender domain under a new selector: its record to publish now, the switch to it after --switch-after hours, the old record removed after --overlap hours more.
+    ///
+    /// The new key is generated and kept in safe (as `set delivery` does).
+    /// Until the switch the old key signs, so the new record has time to
+    /// spread; after it the new one signs and the old record stays for the
+    /// overlap, so mail it signed still verifies; then `show dns` says
+    /// `retire` and `apply dns` removes it through dnsm. --algorithm
+    /// ed25519 with no Ed25519 key yet adds one (a second signature, no
+    /// switch to wait for). Audited. Exit 0; 3 refused (no DKIM signer for
+    /// the domain, the selector in use).
+    #[command(after_long_help = "Examples:\n  aoex mail rotate key --domain aomation.net --selector ao2\n  aoex mail rotate key --domain aomation.net --algorithm ed25519 --selector ed1\n  aoex mail rotate key --domain aomation.net --selector ao3 --switch-after 72 --overlap 336 --dry-run true")]
+    Key {
+        /// The signing domain (the delivery's --dkim-domain).
+        #[arg(long, value_name = "DOMAIN", required = true)]
+        domain: String,
+        /// rsa (the default) or ed25519.
+        #[arg(long, value_enum, value_name = "ALGORITHM", default_value = "rsa")]
+        algorithm: AlgorithmArg,
+        /// The new selector (letters, digits, hyphens, dots).
+        #[arg(long, value_name = "SELECTOR", required = true)]
+        selector: String,
+        /// Hours until the new key signs (its record spreads meanwhile).
+        #[arg(long = "switch-after", value_name = "SWITCH_AFTER", default_value_t = 48)]
+        switch_after: u64,
+        /// Hours the old record stays after the switch.
+        #[arg(long, value_name = "OVERLAP", default_value_t = 168)]
+        overlap: u64,
+        #[arg(long = "dry-run", value_name = "DRY_RUN", num_args = 0..=1, default_missing_value = "true", action = clap::ArgAction::Set, default_value_t = false, help = "true = say what the rotation would do, change nothing; false (the default) = rotate")]
         dry_run: bool,
         /// text for a person, json for a program, yaml.
         #[arg(long, value_enum, value_name = "OUTPUT", default_value = "text")]
@@ -257,6 +416,24 @@ enum ShowCmd {
         #[arg(long, value_enum, value_name = "OUTPUT", default_value = "text")]
         output: Output,
     },
+    /// The order the relay tries: the provider and the further smarthosts (failover), direct delivery after them or not, and the routes per recipient domain.
+    ///
+    /// Read only; passwords by reference only. Exit 0; 3 the delivery file
+    /// does not hold.
+    #[command(after_long_help = "Examples:\n  aoex mail show routes\n  aoex mail show routes --output json")]
+    Routes {
+        /// text for a person, json for a program, yaml.
+        #[arg(long, value_enum, value_name = "OUTPUT", default_value = "text")]
+        output: Output,
+    },
+    /// The delivery metrics the running relay serves on its health listener (`/metrics`, the Prometheus text obsv and moni scrape).
+    ///
+    /// Queue depth by state, the oldest waiting message, messages taken,
+    /// outcomes per recipient domain and way, TLS results by policy,
+    /// throttling. Read only. Exit 0; 1 the relay does not answer
+    /// (mail.health.listen off or the daemon down).
+    #[command(after_long_help = "Examples:\n  aoex mail show metrics")]
+    Metrics,
 }
 
 #[derive(Subcommand)]
@@ -326,6 +503,31 @@ enum DeleteCmd {
         /// The message's id (`show queue`).
         #[arg(long, value_name = "ID", required = true)]
         id: String,
+        #[arg(long = "dry-run", value_name = "DRY_RUN", num_args = 0..=1, default_missing_value = "true", action = clap::ArgAction::Set, default_value_t = true, help = dry_run_help())]
+        dry_run: bool,
+    },
+    /// A recipient domain's route taken away: its mail goes the delivery's way again (a dry run unless --dry-run false).
+    ///
+    /// Audited. Exit 0; 3 no such route.
+    #[command(after_long_help = "Examples:\n  aoex mail delete route --domain example.org\n  aoex mail delete route --domain example.org --dry-run false")]
+    Route {
+        /// The route's domain as `show routes` lists it.
+        #[arg(long, value_name = "DOMAIN", required = true)]
+        domain: String,
+        #[arg(long = "dry-run", value_name = "DRY_RUN", num_args = 0..=1, default_missing_value = "true", action = clap::ArgAction::Set, default_value_t = true, help = dry_run_help())]
+        dry_run: bool,
+    },
+    /// A further smarthost taken out of the order (a dry run unless --dry-run false); the provider itself is `set delivery`'s.
+    ///
+    /// Audited. Exit 0; 3 no such further smarthost.
+    #[command(after_long_help = "Examples:\n  aoex mail delete smarthost --host smtp2.example.net\n  aoex mail delete smarthost --host smtp2.example.net --port 587 --dry-run false")]
+    Smarthost {
+        /// The smarthost's host name.
+        #[arg(long, value_name = "HOST", required = true)]
+        host: String,
+        /// Its port; 0 = any port of that host.
+        #[arg(long, value_name = "PORT", default_value_t = 0)]
+        port: u16,
         #[arg(long = "dry-run", value_name = "DRY_RUN", num_args = 0..=1, default_missing_value = "true", action = clap::ArgAction::Set, default_value_t = true, help = dry_run_help())]
         dry_run: bool,
     },
@@ -450,10 +652,63 @@ fn run(cli: Cli) -> Result<ExitCode, ops::Fail> {
     use ops::*;
     let env = Env::here()?;
     match cli.command {
-        Top::Set { cmd: SetCmd::Delivery { mode, provider, host, port, starttls, ssl, smtp_user, password_ref, tls, rate_per_domain, dkim_domain, dkim_selector, dkim_key_ref, dry_run, output } } => {
-            let a = SetDelivery { mode, provider, host, port, starttls, ssl, smtp_user, password_ref, tls, rate_per_domain, dkim_domain, dkim_selector, dkim_key_ref };
+        Top::Set {
+            cmd:
+                SetCmd::Delivery {
+                    mode,
+                    provider,
+                    host,
+                    port,
+                    starttls,
+                    ssl,
+                    smtp_user,
+                    password_ref,
+                    tls,
+                    rate_per_domain,
+                    dkim_domain,
+                    dkim_selector,
+                    dkim_key_ref,
+                    dkim_ed25519_selector,
+                    dkim_ed25519_key_ref,
+                    rate_per_minute,
+                    fallback_direct,
+                    dry_run,
+                    output,
+                },
+        } => {
+            let a = SetDelivery {
+                mode,
+                provider,
+                host,
+                port,
+                starttls,
+                ssl,
+                smtp_user,
+                password_ref,
+                tls,
+                rate_per_domain,
+                dkim_domain,
+                dkim_selector,
+                dkim_key_ref,
+                dkim_ed25519_selector,
+                dkim_ed25519_key_ref,
+                rate_per_minute,
+                fallback_direct,
+            };
             set_delivery(&env, a, dry_run, output)
         }
+        Top::Set { cmd: SetCmd::Route { domain, mode, provider, host, port, starttls, ssl, smtp_user, password_ref, dry_run, output } } => {
+            let h = HostArgs { provider, host, port, starttls, ssl, smtp_user, password_ref, rate_per_minute: 0 };
+            set_route(&env, &domain, mode, h, dry_run, output)
+        }
+        Top::Create { cmd: CreateCmd::Smarthost { provider, host, port, starttls, ssl, smtp_user, password_ref, rate_per_minute, dry_run, output } } => {
+            create_smarthost(&env, HostArgs { provider, host, port, starttls, ssl, smtp_user, password_ref, rate_per_minute }, dry_run, output)
+        }
+        Top::Delete { cmd: DeleteCmd::Route { domain, dry_run } } => delete_route(&env, &domain, dry_run),
+        Top::Delete { cmd: DeleteCmd::Smarthost { host, port, dry_run } } => delete_smarthost(&env, &host, port, dry_run),
+        Top::Show { cmd: ShowCmd::Routes { output } } => show_routes(&env, output),
+        Top::Show { cmd: ShowCmd::Metrics } => show_metrics(&env),
+        Top::Rotate { cmd: RotateCmd::Key { domain, algorithm, selector, switch_after, overlap, dry_run, output } } => rotate_key(&env, &domain, algorithm, &selector, switch_after, overlap, dry_run, output),
         Top::Show { cmd: ShowCmd::Delivery { output } } => show_delivery(&env, output),
         Top::Show { cmd: ShowCmd::Queue { state, output } } => show_queue(&env, state, output),
         Top::Show { cmd: ShowCmd::Dns { domain, output } } => show_dns(&env, &domain, output),

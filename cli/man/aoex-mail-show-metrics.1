@@ -1,0 +1,18 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH aoex-mail-show-metrics 1  "aoex-mail-show-metrics " 
+.SH NAME
+aoex\-mail\-show\-metrics \- The delivery metrics the running relay serves on its health listener (`/metrics`, the Prometheus text obsv and moni scrape)
+.SH SYNOPSIS
+\fBaoex\-mail\-show\-metrics\fR [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+The delivery metrics the running relay serves on its health listener (`/metrics`, the Prometheus text obsv and moni scrape).
+.PP
+Queue depth by state, the oldest waiting message, messages taken, outcomes per recipient domain and way, TLS results by policy, throttling. Read only. Exit 0; 1 the relay does not answer (mail.health.listen off or the daemon down).
+.SH OPTIONS
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.SH EXTRA
+Examples:
+  aoex mail show metrics

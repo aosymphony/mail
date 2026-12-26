@@ -39,7 +39,7 @@ pub fn run(paths: Paths, settings: Settings) -> Result<(), String> {
         let c = ctx.clone();
         std::thread::spawn(move || smtp_server::serve(l, c));
     }
-    crate::health::start(&settings, crate::health::registry(settings.clone(), Store::new(&paths)));
+    crate::health::start(&settings, crate::health::registry(settings.clone(), Store::new(&paths)), Store::new(&paths));
     let line = json!({"at": crate::audit::now(), "action": "started", "listen": bound, "mode": d.mode.word(), "pid": std::process::id()});
     crate::audit::log(&line);
     let _ = crate::audit::append(&paths.audit_file(), &line);

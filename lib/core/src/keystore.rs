@@ -88,6 +88,11 @@ pub enum Placed {
 /// Puts the DKIM key of `domain`/`selector` where it belongs: in safe at the
 /// default reference; the fallback file only when safe is unavailable.
 pub fn place(paths: &Paths, settings: &Settings, domain: &str, selector: &str) -> Result<Placed, String> {
+    place_alg(paths, settings, domain, selector, "rsa")
+}
+
+/// [`place`] for a key of `algorithm` (rsa | ed25519).
+pub fn place_alg(paths: &Paths, settings: &Settings, domain: &str, selector: &str, algorithm: &str) -> Result<Placed, String> {
     let reference = dkim_safe_ref(&settings.dkim_store, domain, selector);
     if resolves(&reference, "DKIM key placement").is_ok() {
         return Ok(Placed::InSafe(reference));
@@ -95,10 +100,10 @@ pub fn place(paths: &Paths, settings: &Settings, domain: &str, selector: &str) -
     let file = key_path(paths, domain, selector);
     let (pem, generated) = match std::fs::read(&file) {
         Ok(b) => (b, false),
-        Err(_) => (crate::dkim::pem(&crate::dkim::generate(settings.dkim_key_bits)?).into_bytes(), true),
+        Err(_) => (crate::dkim::pem(&crate::dkim::generate_any(algorithm, settings.dkim_key_bits)?).into_bytes(), true),
     };
-    crate::dkim::load(&pem)?;
-    match store(&reference, &pem, &format!("the DKIM key of {domain} (selector {selector}) for AO's mail relay")).and_then(|_| resolves(&reference, "DKIM key placement")) {
+    crate::dkim::load_any(algorithm, &pem)?;
+    match store(&reference, &pem, &format!("the DKIM key ({algorithm}) of {domain} (selector {selector}) for AO's mail relay")).and_then(|_| resolves(&reference, "DKIM key placement")) {
         Ok(()) => {
             let moved_file = !generated;
             if moved_file {

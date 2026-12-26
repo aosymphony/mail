@@ -26,6 +26,10 @@ variables:
   DKIM_DOMAIN: ''  # The DKIM signing domain (d=); empty = no signature
   DKIM_SELECTOR: ''  # The DKIM selector (s=): the key's record is <selector>._domainkey.<domain>; empty = the setting mail.dkim.selector (ao1 by default) when --dkim-domain is given
   DKIM_KEY_REF: ''  # The DKIM private key by reference (PKCS#8 PEM); empty = the key the relay generates and keeps in safe (a file under $AO_DATA/mail/dkim while safe is unavailable)
+  DKIM_ED25519_SELECTOR: ''  # A second DKIM signature by an Ed25519 key (RFC 8463) under this selector; empty = RSA only. The key is generated and kept in safe like the RSA one, or --dkim-ed25519-key-ref names one
+  DKIM_ED25519_KEY_REF: ''  # The Ed25519 private key by reference (PKCS#8 PEM); empty = generated
+  RATE_PER_MINUTE: '0'  # Provider mode: messages per minute through the smarthost (its own limit; the rest wait); 0 (the default) = no limit
+  FALLBACK_DIRECT: 'false'  # Provider mode: true = when every smarthost failed for now, deliver directly to the recipients' exchangers instead of waiting; false (the default) = wait — true | false
   DRY_RUN: 'false'  # true = say what would be set (and where the DKIM key would be kept), change nothing; false (the default) = set it — true | false
   OUTPUT: 'text'  # text for a person, json for a program, yaml — text | json | yaml
   TIME_LIMIT: ''  # the step's time limit (90s, 30m, 2h); empty = none — wlen ends the step at it
@@ -33,5 +37,5 @@ variables:
 tasks:
 - name: delivery
   command: >-
-    aoex mail set delivery --mode "${MODE}" --provider "${PROVIDER}" --host "${HOST}" --port "${PORT}" --starttls "${STARTTLS}" --ssl "${SSL}" --smtp-user "${SMTP_USER}" --password-ref "${PASSWORD_REF}" --tls "${TLS}" --rate-per-domain "${RATE_PER_DOMAIN}" --dkim-domain "${DKIM_DOMAIN}" --dkim-selector "${DKIM_SELECTOR}" --dkim-key-ref "${DKIM_KEY_REF}" --dry-run "${DRY_RUN}" --output "${OUTPUT}"
+    aoex mail set delivery --mode "${MODE}" --provider "${PROVIDER}" --host "${HOST}" --port "${PORT}" --starttls "${STARTTLS}" --ssl "${SSL}" --smtp-user "${SMTP_USER}" --password-ref "${PASSWORD_REF}" --tls "${TLS}" --rate-per-domain "${RATE_PER_DOMAIN}" --dkim-domain "${DKIM_DOMAIN}" --dkim-selector "${DKIM_SELECTOR}" --dkim-key-ref "${DKIM_KEY_REF}" --dkim-ed25519-selector "${DKIM_ED25519_SELECTOR}" --dkim-ed25519-key-ref "${DKIM_ED25519_KEY_REF}" --rate-per-minute "${RATE_PER_MINUTE}" --fallback-direct "${FALLBACK_DIRECT}" --dry-run "${DRY_RUN}" --output "${OUTPUT}"
   constraints: {time: '${TIME_LIMIT}', memory: '${MEMORY_LIMIT}'}

@@ -18,6 +18,7 @@ pub const T_MX: u16 = 15;
 pub const T_TXT: u16 = 16;
 pub const T_AAAA: u16 = 28;
 pub const T_PTR: u16 = 12;
+pub const T_TLSA: u16 = 52;
 
 /// What a lookup answered.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,6 +38,8 @@ pub enum Rdata {
     Txt(String),
     /// A PTR (or other name) record's target, without the final dot.
     Name(String),
+    /// A TLSA record (RFC 6698): usage, selector, matching type, data.
+    Tlsa(u8, u8, u8, Vec<u8>),
 }
 
 /// Where the exchangers of a domain are.
@@ -77,9 +80,16 @@ impl Resolver {
 
     /// Asks `name` for records of `qtype`; the first server that answers.
     pub fn query(&self, name: &str, qtype: u16) -> Result<Answer, String> {
+        self.query_sec(name, qtype, false).map(|(a, _)| a)
+    }
+
+    /// [`Resolver::query`] with the DNSSEC OK bit when `dnssec`: the answer
+    /// and whether the resolver says it validated it (the AD bit) — what
+    /// DANE trusts of a validating resolver (`mail.dns.resolver`, the node's own).
+    pub fn query_sec(&self, name: &str, qtype: u16, dnssec: bool) -> Result<(Answer, bool), String> {
         let mut last = String::from("no resolver");
         for s in &self.servers {
-            match self.ask(*s, name, qtype) {
+            match self.ask(*s, name, qtype, dnssec) {
                 Ok(a) => return Ok(a),
                 Err(e) => last = format!("{s}: {e}"),
             }
@@ -87,11 +97,16 @@ impl Resolver {
         Err(last)
     }
 
-    fn ask(&self, server: SocketAddr, name: &str, qtype: u16) -> Result<Answer, String> {
+    fn ask(&self, server: SocketAddr, name: &str, qtype: u16, dnssec: bool) -> Result<(Answer, bool), String> {
         let mut idb = [0u8; 2];
         let _ = aws_lc_rs::rand::fill(&mut idb);
         let id = u16::from_be_bytes(idb);
-        let q = encode_query(id, name, qtype)?;
+        let mut q = encode_query(id, name, qtype)?;
+        if dnssec {
+            // EDNS0 OPT: 4096 octets over UDP, the DO bit
+            q[11] = 1;
+            q.extend_from_slice(&[0, 0, 41, 0x10, 0, 0, 0, 0x80, 0, 0, 0]);
+        }
         let bind = if server.is_ipv4() { "0.0.0.0:0" } else { "[::]:0" };
         let sock = UdpSocket::bind(bind).map_err(|e| e.to_string())?;
         sock.set_read_timeout(Some(self.timeout)).map_err(|e| e.to_string())?;
@@ -109,11 +124,11 @@ impl Resolver {
             if buf[2] & 0x02 != 0 {
                 return self.ask_tcp(server, &q, id, qtype);
             }
-            return decode_answer(&buf[..n], id, qtype);
+            return decode_answer(&buf[..n], id, qtype).map(|a| (a, buf[3] & 0x20 != 0));
         }
     }
 
-    fn ask_tcp(&self, server: SocketAddr, q: &[u8], id: u16, qtype: u16) -> Result<Answer, String> {
+    fn ask_tcp(&self, server: SocketAddr, q: &[u8], id: u16, qtype: u16) -> Result<(Answer, bool), String> {
         let mut s = TcpStream::connect_timeout(&server, self.timeout).map_err(|e| e.to_string())?;
         s.set_read_timeout(Some(self.timeout)).map_err(|e| e.to_string())?;
         let mut m = (q.len() as u16).to_be_bytes().to_vec();
@@ -123,24 +138,32 @@ impl Resolver {
         s.read_exact(&mut l).map_err(|e| e.to_string())?;
         let mut b = vec![0u8; u16::from_be_bytes(l) as usize];
         s.read_exact(&mut b).map_err(|e| e.to_string())?;
-        decode_answer(&b, id, qtype)
+        let ad = b.get(3).is_some_and(|f| f & 0x20 != 0);
+        decode_answer(&b, id, qtype).map(|a| (a, ad))
+    }
+
+    /// The exchangers of `domain` and whether the MX answer is DNSSEC-validated.
+    pub fn exchangers_sec(&self, domain: &str) -> Result<(Exchangers, bool), String> {
+        let (a, ad) = self.query_sec(domain, T_MX, true)?;
+        Ok((exchangers_of(domain, a), ad))
+    }
+
+    /// The TLSA records of `host`'s port (`_<port>._tcp.<host>`) and whether
+    /// they are DNSSEC-validated.
+    pub fn tlsa(&self, host: &str, port: u16) -> Result<(Vec<Rdata>, bool), String> {
+        let (a, ad) = self.query_sec(&format!("_{port}._tcp.{}", host.trim_end_matches('.')), T_TLSA, true)?;
+        Ok((
+            match a {
+                Answer::Records(r) => r.into_iter().filter(|d| matches!(d, Rdata::Tlsa(..))).collect(),
+                _ => Vec::new(),
+            },
+            ad,
+        ))
     }
 
     /// The exchangers of `domain` (RFC 5321 §5.1, RFC 7505).
     pub fn exchangers(&self, domain: &str) -> Result<Exchangers, String> {
-        match self.query(domain, T_MX)? {
-            Answer::NxDomain => Ok(Exchangers::None(format!("the domain {domain} does not exist"))),
-            Answer::NoData => Ok(Exchangers::Hosts(vec![domain.to_string()])),
-            Answer::Records(r) => {
-                let mut mx: Vec<(u16, String)> = r.into_iter().filter_map(|d| if let Rdata::Mx(p, h) = d { Some((p, h)) } else { None }).collect();
-                if mx.len() == 1 && (mx[0].1.is_empty() || mx[0].1 == ".") {
-                    return Ok(Exchangers::None(format!("{domain} takes no mail (null MX)")));
-                }
-                mx.retain(|(_, h)| !h.is_empty() && h != ".");
-                mx.sort();
-                Ok(Exchangers::Hosts(mx.into_iter().map(|(_, h)| h).collect()))
-            }
-        }
+        Ok(exchangers_of(domain, self.query(domain, T_MX)?))
     }
 
     /// The addresses of `host`: an IP literal itself, else A and AAAA (IPv4
@@ -187,6 +210,23 @@ impl Resolver {
             Answer::Records(r) => r.into_iter().filter_map(|d| if let Rdata::Txt(t) = d { Some(t) } else { None }).collect(),
             _ => Vec::new(),
         })
+    }
+}
+
+/// The exchangers an MX answer names (RFC 5321 §5.1, RFC 7505).
+fn exchangers_of(domain: &str, a: Answer) -> Exchangers {
+    match a {
+        Answer::NxDomain => Exchangers::None(format!("the domain {domain} does not exist")),
+        Answer::NoData => Exchangers::Hosts(vec![domain.to_string()]),
+        Answer::Records(r) => {
+            let mut mx: Vec<(u16, String)> = r.into_iter().filter_map(|d| if let Rdata::Mx(p, h) = d { Some((p, h)) } else { None }).collect();
+            if mx.len() == 1 && (mx[0].1.is_empty() || mx[0].1 == ".") {
+                return Exchangers::None(format!("{domain} takes no mail (null MX)"));
+            }
+            mx.retain(|(_, h)| !h.is_empty() && h != ".");
+            mx.sort();
+            Exchangers::Hosts(mx.into_iter().map(|(_, h)| h).collect())
+        }
     }
 }
 
@@ -271,6 +311,7 @@ pub fn decode_answer(m: &[u8], id: u16, qtype: u16) -> Result<Answer, String> {
             match rtype {
                 T_MX if rdlen >= 3 => out.push(Rdata::Mx(u16::from_be_bytes([data[0], data[1]]), read_name(m, rd + 2)?.0)),
                 T_PTR => out.push(Rdata::Name(read_name(m, rd)?.0)),
+                T_TLSA if rdlen >= 3 => out.push(Rdata::Tlsa(data[0], data[1], data[2], data[3..].to_vec())),
                 T_A if rdlen == 4 => out.push(Rdata::Ip(IpAddr::from([data[0], data[1], data[2], data[3]]))),
                 T_AAAA if rdlen == 16 => out.push(Rdata::Ip(IpAddr::from(<[u8; 16]>::try_from(data).unwrap()))),
                 T_TXT => {
@@ -308,12 +349,17 @@ pub fn reverse_name(ip: IpAddr) -> String {
 /// Builds an answer (for the stand-in resolvers of the tests): the
 /// question echoed, `records` as answers (`None` = NXDOMAIN).
 pub fn encode_answer(query: &[u8], records: Option<&[Rdata]>) -> Vec<u8> {
+    encode_answer_ad(query, records, false)
+}
+
+/// [`encode_answer`] with the AD bit (a validating resolver's "secure").
+pub fn encode_answer_ad(query: &[u8], records: Option<&[Rdata]>, ad: bool) -> Vec<u8> {
     let (_, qend) = read_name(query, 12).unwrap_or((String::new(), query.len().saturating_sub(4)));
     let question = &query[12..(qend + 4).min(query.len())];
     let mut m = Vec::new();
     m.extend_from_slice(&query[0..2]);
     m.push(0x81);
-    m.push(if records.is_none() { 0x83 } else { 0x80 });
+    m.push(if records.is_none() { 0x83 } else { 0x80 } | if ad { 0x20 } else { 0 });
     m.extend_from_slice(&[0, 1]);
     m.extend_from_slice(&(records.map(|r| r.len()).unwrap_or(0) as u16).to_be_bytes());
     m.extend_from_slice(&[0, 0, 0, 0]);
@@ -341,6 +387,11 @@ pub fn encode_answer(query: &[u8], records: Option<&[Rdata]>) -> Vec<u8> {
                 let _ = encode_name(h, &mut d);
                 (T_PTR, d)
             }
+            Rdata::Tlsa(u, s, t, x) => {
+                let mut d = vec![*u, *s, *t];
+                d.extend_from_slice(x);
+                (T_TLSA, d)
+            }
         };
         m.extend_from_slice(&t.to_be_bytes());
         m.extend_from_slice(&[0, 1, 0, 0, 0, 60]);
@@ -353,6 +404,12 @@ pub fn encode_answer(query: &[u8], records: Option<&[Rdata]>) -> Vec<u8> {
 /// A stand-in resolver for tests: answers from `lookup(name, qtype)` on a
 /// loopback UDP port until the process ends. Returns its address.
 pub fn standin(lookup: impl Fn(&str, u16) -> Option<Vec<Rdata>> + Send + 'static) -> SocketAddr {
+    standin_ad(move |n, t| lookup(n, t).map(|r| (r, false)))
+}
+
+/// A stand-in VALIDATING resolver: `lookup` says the records and whether
+/// they are secure (the AD bit) — DANE's tests.
+pub fn standin_ad(lookup: impl Fn(&str, u16) -> Option<(Vec<Rdata>, bool)> + Send + 'static) -> SocketAddr {
     let s = UdpSocket::bind("127.0.0.1:0").expect("a loopback UDP port");
     let addr = s.local_addr().unwrap();
     std::thread::spawn(move || {
@@ -361,7 +418,10 @@ pub fn standin(lookup: impl Fn(&str, u16) -> Option<Vec<Rdata>> + Send + 'static
             let q = &b[..n];
             let Ok((name, end)) = read_name(q, 12) else { continue };
             let qtype = q.get(end..end + 2).map(|t| u16::from_be_bytes([t[0], t[1]])).unwrap_or(0);
-            let a = encode_answer(q, lookup(&name, qtype).as_deref());
+            let a = match lookup(&name, qtype) {
+                Some((r, ad)) => encode_answer_ad(q, Some(&r), ad),
+                None => encode_answer(q, None),
+            };
             let _ = s.send_to(&a, from);
         }
     });
@@ -431,5 +491,19 @@ mod tests {
         assert!(read_name(&looped, 12).unwrap_err().contains("loop"));
         assert!(read_name(&[0u8; 13][..], 14).is_err());
         assert!(decode_answer(&a, 8, T_MX).is_err());
+    }
+
+    #[test]
+    fn tlsa_records_and_the_ad_bit() {
+        let a = standin_ad(|n, t| match (n, t) {
+            ("_25._tcp.mx.example.net", T_TLSA) => Some((vec![Rdata::Tlsa(3, 1, 1, vec![7; 32])], true)),
+            ("example.net", T_MX) => Some((vec![Rdata::Mx(10, "mx.example.net".into())], true)),
+            ("_25._tcp.mx.example.com", T_TLSA) => Some((vec![Rdata::Tlsa(3, 1, 1, vec![7; 32])], false)),
+            _ => None,
+        });
+        let r = Resolver::new(&[a.to_string()], Duration::from_secs(2)).unwrap();
+        assert_eq!(r.tlsa("mx.example.net", 25).unwrap(), (vec![Rdata::Tlsa(3, 1, 1, vec![7; 32])], true));
+        assert!(!r.tlsa("mx.example.com", 25).unwrap().1);
+        assert_eq!(r.exchangers_sec("example.net").unwrap(), (Exchangers::Hosts(vec!["mx.example.net".into()]), true));
     }
 }

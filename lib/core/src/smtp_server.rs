@@ -10,6 +10,13 @@
 //! gets a `Received:` line, and a `Date:` and `Message-ID:` when it has
 //! none. Limits: `mail.queue.max-size` per message (552), 100 recipients (452),
 //! 1000 octets a command line, 5 minutes of silence.
+//!
+//! The extensions it offers: SIZE, 8BITMIME, ENHANCEDSTATUSCODES, SMTPUTF8
+//! (RFC 6531: a UTF-8 address or header when MAIL FROM says SMTPUTF8), DSN
+//! (RFC 3461: RET and ENVID on MAIL FROM, NOTIFY and ORCPT on RCPT TO — the
+//! notices go to the envelope sender), and REQUIRETLS (RFC 8689) to a client
+//! on the loopback: the loopback is no network path, so the session's own
+//! lack of TLS does not weaken the message's demand for the hops after it.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
@@ -92,7 +99,9 @@ pub fn session(stream: TcpStream, peer: SocketAddr, ctx: &Ctx) {
     let max = ctx.settings.max_size;
     let mut greeted: Option<String> = None;
     let mut from: Option<String> = None;
-    let mut rcpts: Vec<String> = Vec::new();
+    let mut rcpts: Vec<crate::queue::Rcpt> = Vec::new();
+    let mut envelope = crate::queue::Envelope::default();
+    let loopback = ip.is_loopback();
     loop {
         let mut line = Vec::new();
         match r.by_ref().take(1002).read_until(b'\n', &mut line) {
@@ -116,7 +125,8 @@ pub fn session(stream: TcpStream, peer: SocketAddr, ctx: &Ctx) {
                     from = None;
                     rcpts.clear();
                     if verb == "EHLO" {
-                        reply(&mut w, &format!("250-{helo}\r\n250-SIZE {max}\r\n250-8BITMIME\r\n250 ENHANCEDSTATUSCODES"))
+                        let rt = if loopback { "\r\n250-REQUIRETLS" } else { "" };
+                        reply(&mut w, &format!("250-{helo}\r\n250-SIZE {max}\r\n250-8BITMIME\r\n250-SMTPUTF8\r\n250-DSN{rt}\r\n250 ENHANCEDSTATUSCODES"))
                     } else {
                         reply(&mut w, &format!("250 {helo}"))
                     }
@@ -126,26 +136,37 @@ pub fn session(stream: TcpStream, peer: SocketAddr, ctx: &Ctx) {
             "MAIL" if from.is_some() => reply(&mut w, "503 5.5.1 a transaction is open (RSET)"),
             "MAIL" => match path_of(&text, "MAIL FROM:") {
                 None => reply(&mut w, "501 5.5.4 MAIL FROM:<address>"),
-                Some((p, params)) => {
-                    let size = params.split_whitespace().find_map(|kv| kv.to_ascii_uppercase().strip_prefix("SIZE=").and_then(|v| v.parse::<u64>().ok()));
-                    if size.is_some_and(|s| s > max) {
-                        reply(&mut w, &format!("552 5.3.4 the message is larger than {max} octets"))
-                    } else if !p.is_empty() && Addr::parse(&p).is_err() {
-                        reply(&mut w, "553 5.1.7 the sender is no address")
-                    } else {
-                        from = Some(p);
-                        reply(&mut w, "250 2.1.0 OK")
+                Some((p, params)) => match mail_params(&params, loopback) {
+                    Err(e) => reply(&mut w, &e),
+                    Ok((size, env)) => {
+                        let sender = if p.is_empty() { Ok(None) } else { Addr::parse(&p).map(Some) };
+                        if size.is_some_and(|s| s > max) {
+                            reply(&mut w, &format!("552 5.3.4 the message is larger than {max} octets"))
+                        } else if sender.is_err() {
+                            reply(&mut w, "553 5.1.7 the sender is no address")
+                        } else if sender.as_ref().ok().and_then(|a| a.as_ref()).is_some_and(|a| a.needs_utf8()) && !env.smtputf8 {
+                            reply(&mut w, "553 5.6.7 a UTF-8 address needs MAIL FROM … SMTPUTF8")
+                        } else {
+                            from = Some(sender.ok().flatten().map(|a| a.full()).unwrap_or_default());
+                            envelope = env;
+                            reply(&mut w, "250 2.1.0 OK")
+                        }
                     }
-                }
+                },
             },
             "RCPT" if from.is_none() => reply(&mut w, "503 5.5.1 MAIL first"),
             "RCPT" => match path_of(&text, "RCPT TO:") {
                 None => reply(&mut w, "501 5.5.4 RCPT TO:<address>"),
-                Some((p, _)) => match Addr::parse(&p) {
-                    Err(_) => reply(&mut w, "553 5.1.3 the recipient is no address"),
-                    Ok(_) if rcpts.len() >= MAX_RECIPIENTS => reply(&mut w, &format!("452 4.5.3 at most {MAX_RECIPIENTS} recipients a message")),
-                    Ok(a) => {
-                        rcpts.push(a.full());
+                Some((p, params)) => match (Addr::parse(&p), rcpt_params(&params)) {
+                    (Err(_), _) => reply(&mut w, "553 5.1.3 the recipient is no address"),
+                    (Ok(a), _) if a.needs_utf8() && !envelope.smtputf8 => reply(&mut w, "553 5.6.7 a UTF-8 address needs MAIL FROM … SMTPUTF8"),
+                    (_, Err(e)) => reply(&mut w, &e),
+                    (Ok(_), _) if rcpts.len() >= MAX_RECIPIENTS => reply(&mut w, &format!("452 4.5.3 at most {MAX_RECIPIENTS} recipients a message")),
+                    (Ok(a), Ok((notify, orcpt))) => {
+                        let mut r = crate::queue::Rcpt::new(&a.full());
+                        r.notify = notify;
+                        r.orcpt = orcpt;
+                        rcpts.push(r);
                         reply(&mut w, "250 2.1.5 OK")
                     }
                 },
@@ -179,14 +200,18 @@ pub fn session(stream: TcpStream, peer: SocketAddr, ctx: &Ctx) {
                     reply(&mut w, &format!("552 5.3.4 the message is larger than {max} octets"))
                 } else {
                     let msg = stamp(&data, greeted.as_deref().unwrap_or("unknown"), ip, &helo, &sender);
-                    match ctx.store.enqueue(&sender, &to, &msg, &ip.to_string()) {
+                    let mut env = std::mem::take(&mut envelope);
+                    env.tls_optional = tls_required_no(&msg);
+                    let n_to = to.len();
+                    match ctx.store.enqueue_with(&sender, to, &msg, &ip.to_string(), env) {
                         Ok(q) => {
                             crate::audit::log(
-                                &serde_json::json!({"event": "queued", "id": q.id, "client": ip.to_string(), "from_domain": q.from_domain(), "domains": q.domains(), "recipients": to.len(), "size": q.size}),
+                                &serde_json::json!({"event": "queued", "id": q.id, "client": ip.to_string(), "from_domain": q.from_domain(), "domains": q.domains(), "recipients": n_to, "size": q.size}),
                             );
+                            crate::metrics::GLOBAL.queued();
                             let _ = crate::audit::append(
                                 &ctx.audit,
-                                &serde_json::json!({"at": crate::audit::now(), "action": "queued", "id": q.id, "client": ip.to_string(), "from_domain": q.from_domain(), "domains": q.domains(), "recipients": to.len(), "size": q.size}),
+                                &serde_json::json!({"at": crate::audit::now(), "action": "queued", "id": q.id, "client": ip.to_string(), "from_domain": q.from_domain(), "domains": q.domains(), "recipients": n_to, "size": q.size}),
                             );
                             if let Ok(s) = ctx.wake.lock() {
                                 let _ = s.send(());
@@ -200,6 +225,7 @@ pub fn session(stream: TcpStream, peer: SocketAddr, ctx: &Ctx) {
             "RSET" => {
                 from = None;
                 rcpts.clear();
+                envelope = crate::queue::Envelope::default();
                 reply(&mut w, "250 2.0.0 OK")
             }
             "NOOP" => reply(&mut w, "250 2.0.0 OK"),
@@ -215,6 +241,60 @@ pub fn session(stream: TcpStream, peer: SocketAddr, ctx: &Ctx) {
             return;
         }
     }
+}
+
+/// MAIL FROM's parameters: SIZE, BODY, SMTPUTF8, RET, ENVID, REQUIRETLS
+/// (REQUIRETLS from the loopback only); another is 555.
+pub fn mail_params(params: &str, loopback: bool) -> Result<(Option<u64>, crate::queue::Envelope), String> {
+    let mut env = crate::queue::Envelope::default();
+    let mut size = None;
+    for kv in params.split_whitespace() {
+        let (k, v) = kv.split_once('=').unwrap_or((kv, ""));
+        match k.to_ascii_uppercase().as_str() {
+            "SIZE" => size = Some(v.parse::<u64>().map_err(|_| "501 5.5.4 SIZE=<octets>".to_string())?),
+            "BODY" if ["7BIT", "8BITMIME"].contains(&v.to_ascii_uppercase().as_str()) => {}
+            "SMTPUTF8" if v.is_empty() => env.smtputf8 = true,
+            "RET" => {
+                env.ret = match v.to_ascii_uppercase().as_str() {
+                    "FULL" => "full".into(),
+                    "HDRS" => "hdrs".into(),
+                    _ => return Err("501 5.5.4 RET=FULL or RET=HDRS".into()),
+                }
+            }
+            "ENVID" if !v.is_empty() && v.len() <= 100 && v.bytes().all(|b| (33..=126).contains(&b)) => env.envid = v.to_string(),
+            "REQUIRETLS" if v.is_empty() && loopback => env.require_tls = true,
+            _ => return Err(format!("555 5.5.4 MAIL FROM parameter {k} not recognised")),
+        }
+    }
+    Ok((size, env))
+}
+
+/// RCPT TO's parameters: NOTIFY (NEVER, or SUCCESS, FAILURE, DELAY) and
+/// ORCPT; another is 555.
+pub fn rcpt_params(params: &str) -> Result<(String, String), String> {
+    let (mut notify, mut orcpt) = (String::new(), String::new());
+    for kv in params.split_whitespace() {
+        let (k, v) = kv.split_once('=').unwrap_or((kv, ""));
+        match k.to_ascii_uppercase().as_str() {
+            "NOTIFY" => {
+                let words: Vec<String> = v.split(',').map(|w| w.trim().to_ascii_lowercase()).collect();
+                let ok = (words.len() == 1 && words[0] == "never") || words.iter().all(|w| ["success", "failure", "delay"].contains(&w.as_str()));
+                if !ok || words.is_empty() {
+                    return Err("501 5.5.4 NOTIFY=NEVER or SUCCESS,FAILURE,DELAY".into());
+                }
+                notify = words.join(",");
+            }
+            "ORCPT" if v.contains(';') && v.len() <= 500 => orcpt = v.to_string(),
+            _ => return Err(format!("555 5.5.4 RCPT TO parameter {k} not recognised")),
+        }
+    }
+    Ok((notify, orcpt))
+}
+
+/// Does the message carry `TLS-Required: No` (RFC 8689 §5)?
+pub fn tls_required_no(msg: &[u8]) -> bool {
+    let (h, _) = crate::dkim::split(msg);
+    h.iter().any(|(n, v)| n.trim().eq_ignore_ascii_case("tls-required") && v.trim().eq_ignore_ascii_case("no"))
 }
 
 /// The message as queued: a `Received:` line in front; `Date:` and
@@ -311,6 +391,41 @@ mod tests {
         assert!(body.starts_with("Received: from kc.test ([127.0.0.1])") && body.contains("\r\n.dot line\r\n") && body.contains("Message-ID: <") && body.contains("Date: "), "{body}");
         let audit = std::fs::read_to_string(&c.audit).unwrap();
         assert!(audit.contains("\"queued\"") && !audit.contains("Ops@") && !audit.contains("noreply@"), "{audit}");
+    }
+
+    #[test]
+    fn dsn_smtputf8_and_requiretls_are_taken_with_the_message() {
+        let (_d, c, rx) = ctx("127.0.0.0/8");
+        let a = start(c.clone());
+        let out = talk(
+            a,
+            &[
+                "EHLO kc.test",
+                "MAIL FROM:<José@bücher.example> RET=HDRS ENVID=QQ314159",
+                "MAIL FROM:<José@bücher.example> SMTPUTF8 RET=HDRS ENVID=QQ314159 REQUIRETLS",
+                "RCPT TO:<ops@example.net> NOTIFY=SUCCESS,FAILURE ORCPT=rfc822;ops@example.net",
+                "RCPT TO:<two@example.net> NOTIFY=SOMETIMES",
+                "RCPT TO:<three@example.net> XFOO=1",
+                "DATA",
+                "From: José <José@bücher.example>",
+                "TLS-Required: No",
+                "",
+                "hi",
+                ".",
+                "QUIT",
+            ],
+        );
+        assert!(out.contains("250-SMTPUTF8") && out.contains("250-DSN") && out.contains("250-REQUIRETLS"), "{out}");
+        assert!(out.contains("553 5.6.7") && out.contains("501 5.5.4 NOTIFY") && out.contains("555 5.5.4"), "{out}");
+        rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        let q = &c.store.list().unwrap()[0];
+        assert_eq!(q.from, "José@xn--bcher-kva.example");
+        assert_eq!((q.envelope.ret.as_str(), q.envelope.envid.as_str(), q.envelope.smtputf8, q.envelope.require_tls, q.envelope.tls_optional), ("hdrs", "QQ314159", true, true, true));
+        assert_eq!(q.rcpts.len(), 1);
+        assert_eq!((q.rcpts[0].notify.as_str(), q.rcpts[0].orcpt.as_str()), ("success,failure", "rfc822;ops@example.net"));
+        assert!(q.rcpts[0].wants("success") && !crate::queue::Rcpt::new("x@example.org").wants("success"));
+        // REQUIRETLS is the loopback's only
+        assert!(mail_params("REQUIRETLS", false).is_err() && mail_params("REQUIRETLS", true).unwrap().1.require_tls);
     }
 
     #[test]

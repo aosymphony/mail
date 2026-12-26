@@ -4,7 +4,7 @@
 .SH NAME
 aoex\-mail\-set\-delivery \- How the relay delivers: direct (to the recipients\*(Aq exchangers) or provider (a smarthost) — the delivery file, as a whole
 .SH SYNOPSIS
-\fBaoex\-mail\-set\-delivery\fR <\fB\-\-mode\fR> [\fB\-\-provider\fR] [\fB\-\-host\fR] [\fB\-\-port\fR] [\fB\-\-starttls\fR] [\fB\-\-ssl\fR] [\fB\-\-smtp\-user\fR] [\fB\-\-password\-ref\fR] [\fB\-\-tls\fR] [\fB\-\-rate\-per\-domain\fR] [\fB\-\-dkim\-domain\fR] [\fB\-\-dkim\-selector\fR] [\fB\-\-dkim\-key\-ref\fR] [\fB\-\-dry\-run\fR] [\fB\-\-output\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+\fBaoex\-mail\-set\-delivery\fR <\fB\-\-mode\fR> [\fB\-\-provider\fR] [\fB\-\-host\fR] [\fB\-\-port\fR] [\fB\-\-starttls\fR] [\fB\-\-ssl\fR] [\fB\-\-smtp\-user\fR] [\fB\-\-password\-ref\fR] [\fB\-\-tls\fR] [\fB\-\-rate\-per\-domain\fR] [\fB\-\-dkim\-domain\fR] [\fB\-\-dkim\-selector\fR] [\fB\-\-dkim\-key\-ref\fR] [\fB\-\-dkim\-ed25519\-selector\fR] [\fB\-\-dkim\-ed25519\-key\-ref\fR] [\fB\-\-rate\-per\-minute\fR] [\fB\-\-fallback\-direct\fR] [\fB\-\-dry\-run\fR] [\fB\-\-output\fR] [\fB\-h\fR|\fB\-\-help\fR] 
 .SH DESCRIPTION
 How the relay delivers: direct (to the recipients\*(Aq exchangers) or provider (a smarthost) — the delivery file, as a whole.
 .PP
@@ -91,6 +91,28 @@ The DKIM selector (s=): the key\*(Aqs record is <selector>._domainkey.<domain>; 
 .TP
 \fB\-\-dkim\-key\-ref\fR \fI<DKIM_KEY_REF>\fR [default: ]
 The DKIM private key by reference (PKCS#8 PEM); empty = the key the relay generates and keeps in safe (a file under $AO_DATA/mail/dkim while safe is unavailable)
+.TP
+\fB\-\-dkim\-ed25519\-selector\fR \fI<DKIM_ED25519_SELECTOR>\fR [default: ]
+A second DKIM signature by an Ed25519 key (RFC 8463) under this selector; empty = RSA only. The key is generated and kept in safe like the RSA one, or \-\-dkim\-ed25519\-key\-ref names one
+.TP
+\fB\-\-dkim\-ed25519\-key\-ref\fR \fI<DKIM_ED25519_KEY_REF>\fR [default: ]
+The Ed25519 private key by reference (PKCS#8 PEM); empty = generated
+.TP
+\fB\-\-rate\-per\-minute\fR \fI<RATE_PER_MINUTE>\fR [default: 0]
+Provider mode: messages per minute through the smarthost (its own limit; the rest wait); 0 (the default) = no limit
+.TP
+\fB\-\-fallback\-direct\fR \fI<FALLBACK_DIRECT>\fR [default: false]
+Provider mode: true = when every smarthost failed for now, deliver directly to the recipients\*(Aq exchangers instead of waiting; false (the default) = wait
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+true
+.IP \(bu 2
+false
+.RE
 .TP
 \fB\-\-dry\-run\fR [\fI<DRY_RUN>\fR] [default: false]
 true = say what would be set (and where the DKIM key would be kept), change nothing; false (the default) = set it

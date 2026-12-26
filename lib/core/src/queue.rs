@@ -69,6 +69,50 @@ pub struct Rcpt {
     /// The last answer about it (redacted: no address, no link).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub error: String,
+    /// DSN NOTIFY (RFC 3461): `never`, or of `success`, `failure`,
+    /// `delay` comma-separated; empty = failure and delay (the default).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub notify: String,
+    /// DSN ORCPT: the original recipient (`rfc822;addr`), as given.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub orcpt: String,
+}
+
+impl Rcpt {
+    /// A pending recipient with no DSN parameters.
+    pub fn new(addr: &str) -> Rcpt {
+        Rcpt { addr: addr.to_string(), state: RcptState::Pending, error: String::new(), notify: String::new(), orcpt: String::new() }
+    }
+
+    /// Does the sender want a notice of `what` (success, failure, delay)?
+    pub fn wants(&self, what: &str) -> bool {
+        if self.notify.is_empty() {
+            return what != "success";
+        }
+        self.notify.split(',').any(|w| w.trim().eq_ignore_ascii_case(what))
+    }
+}
+
+/// What a submission said beside the addresses: the DSN parameters of
+/// MAIL FROM, SMTPUTF8, REQUIRETLS — and the `TLS-Required: No` header.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Envelope {
+    /// DSN ENVID (xtext as given).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub envid: String,
+    /// DSN RET: `full` or `hdrs`; empty = headers only.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub ret: String,
+    /// The message needs SMTPUTF8 (RFC 6531): a UTF-8 address or header.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub smtputf8: bool,
+    /// REQUIRETLS (RFC 8689): every hop TLS with a verified certificate
+    /// and the next hop offering REQUIRETLS, or the message fails.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub require_tls: bool,
+    /// `TLS-Required: No` (RFC 8689 §5): MTA-STS and DANE not enforced.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub tls_optional: bool,
 }
 
 /// A queued message's envelope and state.
@@ -91,6 +135,12 @@ pub struct Queued {
     pub last_error: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failed_at: Option<u64>,
+    /// DSN, SMTPUTF8, REQUIRETLS as the submission said.
+    #[serde(default, flatten)]
+    pub envelope: Envelope,
+    /// A delay notice went to the sender already.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub delay_notified: bool,
 }
 
 impl Queued {
@@ -173,11 +223,17 @@ impl Store {
     /// Takes a message: the body first, then the envelope (the envelope's
     /// rename is the moment the message is queued).
     pub fn enqueue(&self, from: &str, rcpts: &[String], data: &[u8], client: &str) -> std::io::Result<Queued> {
+        let r: Vec<Rcpt> = rcpts.iter().map(|a| Rcpt::new(a)).collect();
+        self.enqueue_with(from, r, data, client, Envelope::default())
+    }
+
+    /// [`Store::enqueue`] with each recipient's DSN parameters and the envelope's.
+    pub fn enqueue_with(&self, from: &str, rcpts: Vec<Rcpt>, data: &[u8], client: &str, envelope: Envelope) -> std::io::Result<Queued> {
         let id = new_id();
         let q = Queued {
             id: id.clone(),
             from: from.to_string(),
-            rcpts: rcpts.iter().map(|a| Rcpt { addr: a.clone(), state: RcptState::Pending, error: String::new() }).collect(),
+            rcpts,
             received: now(),
             size: data.len() as u64,
             client: client.to_string(),
@@ -186,6 +242,8 @@ impl Store {
             state: State::Queued,
             last_error: String::new(),
             failed_at: None,
+            envelope,
+            delay_notified: false,
         };
         write_atomic(&self.queue.join(format!("{id}.eml")), data, 0o600)?;
         self.save(&q)?;
