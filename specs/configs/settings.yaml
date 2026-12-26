@@ -312,12 +312,12 @@ settings:
       trusts besides the public roots (a smarthost behind a private CA).
       Empty = the public roots only.
     applies: [next-command, "restart:ao-mail.service"]
-  - key: mail.mta-sts
+  - key: mail.mta-sts.enabled
     group: security
     scope: estate
     store: env-file
     file: config/mail/mail.env
-    env: AO_MAIL_MTA_STS
+    env: AO_MAIL_MTA_STS_ENABLED
     label: MTA-STS enforced
     type: enum
     values:
@@ -343,12 +343,12 @@ settings:
       The HTTPS port of a policy host (mta-sts.<domain>); another only
       for a test.
     applies: [next-command, "restart:ao-mail.service"]
-  - key: mail.dane
+  - key: mail.dane.enabled
     group: security
     scope: estate
     store: env-file
     file: config/mail/mail.env
-    env: AO_MAIL_DANE
+    env: AO_MAIL_DANE_ENABLED
     label: DANE enforced
     type: enum
     values:
@@ -361,12 +361,12 @@ settings:
       records are validated, its certificate must match a TLSA record.
       off = no TLSA lookup.
     applies: [next-command, "restart:ao-mail.service"]
-  - key: mail.tlsrpt
+  - key: mail.tlsrpt.enabled
     group: security
     scope: estate
     store: env-file
     file: config/mail/mail.env
-    env: AO_MAIL_TLSRPT
+    env: AO_MAIL_TLSRPT_ENABLED
     label: TLS reports sent
     type: enum
     values:

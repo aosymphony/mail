@@ -267,10 +267,10 @@ impl Settings {
                 v => Err(format!("{what} {v}: on or off")),
             }
         };
-        let mta_sts = on_off("AO_MAIL_MTA_STS", true, "mail.mta-sts")?;
+        let mta_sts = on_off("AO_MAIL_MTA_STS_ENABLED", true, "mail.mta-sts.enabled")?;
         let mta_sts_port = num("AO_MAIL_MTA_STS_PORT", 443, "mail.mta-sts.port")? as u16;
-        let dane = on_off("AO_MAIL_DANE", true, "mail.dane")?;
-        let tlsrpt = on_off("AO_MAIL_TLSRPT", true, "mail.tlsrpt")?;
+        let dane = on_off("AO_MAIL_DANE_ENABLED", true, "mail.dane.enabled")?;
+        let tlsrpt = on_off("AO_MAIL_TLSRPT_ENABLED", true, "mail.tlsrpt.enabled")?;
         let tlsrpt_org = match get("AO_MAIL_TLSRPT_ORG") {
             v if v.is_empty() => helo.clone(),
             v => v,
