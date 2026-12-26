@@ -1,4 +1,4 @@
-# ao-mail — the local mail relay
+# mail — the local mail relay
 
 **AO's own mail relay on a node: every AO sender (Keycloak's realm mail, the notifier, the families) submits to `127.0.0.1:2525`; the relay keeps the message in a persistent queue and delivers it — directly to the recipients' exchangers (MX lookup, STARTTLS, DKIM-signed) or through a provider's smarthost (MailerSend first) — retrying with backoff until it is delivered, refused or expired. Only the relay knows how mail leaves the estate.**
 

@@ -9,7 +9,7 @@ topic: scripts
 
 ## The entry point
 
-- `scripts/aoex.sh` delegates every verb to the fleet driver: [the entry point](../../../ao/docs/md/scripts.md#the-entry-point).
+- `scripts/aoex.sh` delegates every command to the fleet driver: [the entry point](../../../ao/docs/md/scripts.md#the-entry-point).
 
 ```sh
 aoex sdlc run test --family mail          # the shell scenario suite
