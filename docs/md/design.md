@@ -11,7 +11,7 @@ topic: design
 
 - Many AO parts send mail: Keycloak's realm mail (password resets, verification), the notifier's mail channel, the families' reports.
 - Without a relay each of them would need the provider's host, port, user and password, and each would fail on its own when the provider is away.
-- With the relay every sender submits to `127.0.0.1:2525` and knows nothing else; the provider's password lives in OpenBao and is read by one process, at send time.
+- With the relay every sender submits to `127.0.0.1:2525` and knows nothing else; the provider's password lives in the estate's secret store, named by a `safe://` reference, and is read by one process, at send time.
 - A message the provider cannot take now waits in the relay's queue instead of being lost by the sender.
 
 ## The way of a message
@@ -39,9 +39,9 @@ topic: design
 - TLS-RPT (setting `mail.tlsrpt.enabled`): each verified session's result is counted per day and recipient domain; after the day the domains that publish `_smtp._tls` get their RFC 8460 report: a mail through the relay to a `mailto:` address, an HTTPS POST (`application/tlsrpt+gzip`, verified certificate) to an `https:` one.
 - SMTPUTF8 and DSN parameters are passed on when the exchanger offers them; a UTF-8 address to one without SMTPUTF8 fails (5.6.7).
 - DKIM: when the From domain is the signer's domain (or below it), the message is signed rsa-sha256 — and ed25519-sha256 beside it when an Ed25519 selector is set (RFC 8463) — relaxed/relaxed, over the headers it has of From, To, Cc, Subject, Date, Message-ID, Reply-To, MIME-Version, Content-Type, Content-Transfer-Encoding, In-Reply-To, References.
-- The DKIM key is kept in OpenBao: `set delivery` generates it (RSA 2048 by default, setting `mail.dkim.key-bits`) and stores it through `aoex-safe set secret` at `<mail.dkim.store>/<domain>/<selector>#private_key` (`safe://bao/kv/ao/mail/dkim` by default); `--dkim-key-ref` names another reference.
+- The DKIM key's place is OpenBao, through safe: `set delivery` generates it (RSA 2048 by default, setting `mail.dkim.key-bits`) and stores it through `aoex-safe set secret` at `<mail.dkim.store>/<domain>/<selector>#private_key` (`safe://bao/kv/ao/mail/dkim` by default); `--dkim-key-ref` names another reference.
 - The selector is `ao1` by default (setting `mail.dkim.selector`) when `--dkim-selector` names none.
-- When safe is unavailable the key goes to the fallback file `$AO_DATA/mail/dkim/<domain>.<selector>.pem` (0600) with MAIL1014W; `show status` says the key is in a file; `set delivery` again moves it into safe and removes the file.
+- When safe is unavailable, or its store is not in service (OpenBao on AO's own nodes is installed but not initialised), the key goes to the fallback file `$AO_DATA/mail/dkim/<domain>.<selector>.pem` (0600) with MAIL1014W; `show status` says the key is in a file; `set delivery` again moves it into safe and removes the file.
 - Key rotation (`aoex mail rotate key`): the new key's record is published first, the old key signs until the switch time, its record stays for the overlap, then `apply dns` removes it.
 - Bounces: a recipient that fails (5xx, null MX, no such domain, expiry) is said in a notice from the null sender to `mail.bounce.to` (default `aoops@aomation.de`, the operators' mailbox); a bounce is never bounced.
 
@@ -121,6 +121,7 @@ topic: design
 
 - `scripts/live/record-live-run.sh` sends one test mail through the provider (and with `--direct` one directly) on a node and keeps the record in `$AO_DATA/mail/live-runs/`.
 - It sends real mail: it runs only with `MAIL_LIVE_GO=yes` and a mailbox the operators read (`MAIL_LIVE_TO`); the delivery file is put back after it.
+- This repository holds no such record: the relay is proven against stand-ins only — an SMTP server, a name server and a ClouDNS API (`specs/test/cli/fixtures/standins/`), in the scenarios `provider-smarthost`, `direct-dkim`, `dns-through-dnsm`, `queue-retry-drop`, `routes-failover-metrics` and `dkim-rotate-dsn`.
 
 ## What is not built
 
