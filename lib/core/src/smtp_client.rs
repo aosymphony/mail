@@ -144,33 +144,6 @@ impl Conn {
     }
 }
 
-/// Accepts any certificate: opportunistic TLS (RFC 7435) encrypts against
-/// a passive reader; it does not authenticate the exchanger.
-#[derive(Debug)]
-struct AnyCert(Arc<rustls::crypto::CryptoProvider>);
-
-impl rustls::client::danger::ServerCertVerifier for AnyCert {
-    fn verify_server_cert(
-        &self,
-        _: &rustls::pki_types::CertificateDer<'_>,
-        _: &[rustls::pki_types::CertificateDer<'_>],
-        _: &rustls::pki_types::ServerName<'_>,
-        _: &[u8],
-        _: rustls::pki_types::UnixTime,
-    ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
-        Ok(rustls::client::danger::ServerCertVerified::assertion())
-    }
-    fn verify_tls12_signature(&self, m: &[u8], c: &rustls::pki_types::CertificateDer<'_>, d: &rustls::DigitallySignedStruct) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls12_signature(m, c, d, &self.0.signature_verification_algorithms)
-    }
-    fn verify_tls13_signature(&self, m: &[u8], c: &rustls::pki_types::CertificateDer<'_>, d: &rustls::DigitallySignedStruct) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls13_signature(m, c, d, &self.0.signature_verification_algorithms)
-    }
-    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
-        self.0.signature_verification_algorithms.supported_schemes()
-    }
-}
-
 fn tls_wrap(tcp: TcpStream, host: &str, verify: bool, extra_ca: &[rustls::pki_types::CertificateDer<'static>], dane: Option<&[crate::dane::Tlsa]>) -> Result<Stream, Failure> {
     let provider = fndn_tls::provider();
     let b = rustls::ClientConfig::builder_with_provider(provider.clone()).with_safe_default_protocol_versions().map_err(|e| Failure::temp(format!("tls: {e}")))?;
@@ -183,7 +156,8 @@ fn tls_wrap(tcp: TcpStream, host: &str, verify: bool, extra_ca: &[rustls::pki_ty
         }
         b.with_root_certificates(roots).with_no_client_auth()
     } else {
-        b.dangerous().with_custom_certificate_verifier(Arc::new(AnyCert(provider))).with_no_client_auth()
+        // opportunistic TLS (RFC 7435) encrypts against a passive reader; it does not authenticate the exchanger
+        b.dangerous().with_custom_certificate_verifier(Arc::new(fndn_tls::unverified::AnyCertificate::with(&provider))).with_no_client_auth()
     };
     let name = rustls::pki_types::ServerName::try_from(host.trim_end_matches('.').to_string()).map_err(|e| Failure::perm(format!("tls: {host}: {e}")))?;
     let conn = rustls::ClientConnection::new(Arc::new(cfg), name).map_err(|e| Failure::temp(format!("tls: {e}")))?;
