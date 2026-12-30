@@ -5,6 +5,7 @@
 name: show routes
 kind: atomic
 group: execute
+after_loss: repeatable
 description: |-
   The order the relay tries: the provider and the further smarthosts (failover), direct delivery after them or not, and the routes per recipient domain
 runner: shell

@@ -5,6 +5,7 @@
 name: show delivery
 kind: atomic
 group: execute
+after_loss: repeatable
 description: |-
   The delivery: the mode, the smarthost (its password's reference, never a value), direct mode's TLS and rate, the DKIM signer
 runner: shell

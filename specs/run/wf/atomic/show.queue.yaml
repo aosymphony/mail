@@ -5,6 +5,7 @@
 name: show queue
 kind: atomic
 group: execute
+after_loss: repeatable
 description: |-
   The messages in the queue: id, state, age, attempts, the next attempt, the recipients' domains, the last answer
 runner: shell

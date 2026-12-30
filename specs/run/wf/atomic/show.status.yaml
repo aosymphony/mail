@@ -5,6 +5,7 @@
 name: show status
 kind: atomic
 group: execute
+after_loss: repeatable
 description: |-
   The relay: is the daemon running (its health answer), where it listens, the delivery mode, the queue's numbers, the last delivery, where the DKIM key is, and which prerequisites of direct delivery are missing
 runner: shell

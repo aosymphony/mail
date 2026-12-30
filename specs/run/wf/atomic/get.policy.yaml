@@ -5,6 +5,7 @@
 name: get policy
 kind: atomic
 group: govern
+after_loss: repeatable
 description: |-
   Show the stored policies, or one of them by name
 runner: shell

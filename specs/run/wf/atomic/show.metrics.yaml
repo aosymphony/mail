@@ -5,6 +5,7 @@
 name: show metrics
 kind: atomic
 group: execute
+after_loss: repeatable
 description: |-
   The delivery metrics the running relay serves on its health listener (`/metrics`, the Prometheus text obsv and moni scrape)
 runner: shell

@@ -5,6 +5,7 @@
 name: show dns
 kind: atomic
 group: execute
+after_loss: repeatable
 description: |-
   The DNS records a sender domain needs for the delivery — DKIM, SPF, DMARC (and what dnsm cannot write) — and whether the domain publishes them
 runner: shell
