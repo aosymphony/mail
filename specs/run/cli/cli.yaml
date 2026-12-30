@@ -685,6 +685,7 @@ commands:
             - show delivery
             - show queue
             - show dns
+            - show dmarc-reports
             - show status
             - show routes
             - show metrics
@@ -847,6 +848,15 @@ commands:
               never a value), direct mode's TLS and rate, the DKIM signer
             parameters:
             - output
+          show dmarc-reports:
+            about: |-
+              What receivers report of the mail that names a sender domain
+              (DMARC aggregate reports): messages, passed, failed, put aside,
+              refused, and the addresses whose mail failed
+            parameters:
+            - from
+            - domain
+            - output
           show dns:
             about: |-
               The DNS records a sender domain needs for the delivery — DKIM,
@@ -1005,8 +1015,9 @@ commands:
             - yaml
   show:
     about: |-
-      Show: delivery, queue, dns, status — the delivery, what waits,
-      the records a sender domain needs, the daemon
+      Show: delivery, queue, dns, dmarc-reports, status — the
+      delivery, what waits, the records a sender domain needs, what
+      receivers report of it, the daemon
     compiled: true
     commands:
       delivery:
@@ -1020,6 +1031,47 @@ commands:
           Read only; no secret read. Exit 0; 3 the delivery file does not
           hold.
         parameters:
+          output:
+            help: |-
+              text for a person, json for a program, yaml
+            type: enum
+            value: OUTPUT
+            default: text
+            possible_values:
+            - text
+            - json
+            - yaml
+      dmarc-reports:
+        about: |-
+          What receivers report of the mail that names a sender domain
+          (DMARC aggregate reports): messages, passed, failed, put aside,
+          refused, and the addresses whose mail failed
+        about_long: |-
+          What receivers report of the mail that names a sender domain
+          (DMARC aggregate reports): messages, passed, failed, put aside,
+          refused, and the addresses whose mail failed.
+
+          The relay receives no mail: save the reports from the mailbox
+          the DMARC record names (mail.dns.dmarc-rua) into a directory —
+          XML, .gz, .zip or whole messages (.eml). Read only. An address
+          that fails is a sender of yours without SPF and DKIM, or
+          somebody else using your name; look at it before the policy
+          becomes stricter. One report there twice counts once; a file
+          that does not read is named. Exit 0; 3 nothing there reads as a
+          report.
+        parameters:
+          from:
+            help: |-
+              The directory with the reports, or one file
+            type: path
+            value: PATH
+            required: true
+          domain:
+            help: |-
+              Only this sender domain; empty = all
+            type: string
+            value: DOMAIN
+            default: ''
           output:
             help: |-
               text for a person, json for a program, yaml
