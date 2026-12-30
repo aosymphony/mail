@@ -335,3 +335,181 @@ fn the_daemon_takes_a_submission_and_delivers_it() {
     assert_eq!(got.len(), 1, "woken, the worker delivers at once");
     assert!(String::from_utf8_lossy(&got[0].data).contains("Received: from kc.test ([127.0.0.1])"));
 }
+
+/// Two exchangers: mx1 first, then mx2; both here, on one port each address of the loopback answers.
+fn two_exchangers() -> std::net::SocketAddr {
+    standin(|name, t| match (name, t) {
+        ("example.net", T_MX) => Some(vec![Rdata::Mx(10, "mx1.example.net".into()), Rdata::Mx(20, "mx2.example.net".into())]),
+        ("mx1.example.net", T_A) => Some(vec![Rdata::Ip("127.0.0.1".parse().unwrap())]),
+        ("mx2.example.net", T_A) => Some(vec![Rdata::Ip("127.0.0.2".parse().unwrap())]),
+        ("mx1.example.net" | "mx2.example.net", T_AAAA) => Some(vec![]),
+        _ => None,
+    })
+}
+
+/// The two exchangers' stand-ins, on 127.0.0.1 and 127.0.0.2 at the same port.
+fn pair(first: Rules, second: Rules) -> (Sink, Sink) {
+    let a = Sink::start(first);
+    let b = Sink::start_at(std::net::SocketAddr::from(([127, 0, 0, 2], a.addr.port())), second);
+    (a, b)
+}
+
+fn smarthost(s: &Sink) -> Smarthost {
+    Smarthost { name: "smtp".into(), host: "127.0.0.1".into(), port: s.addr.port(), starttls: false, ssl: false, ..Default::default() }
+}
+
+/// MA3: an exchanger that took the whole message and then said nothing may have it. The next exchanger does not get
+/// the same mail at once.
+#[test]
+fn a_message_without_an_answer_does_not_go_to_the_next_exchanger() {
+    let (mx1, mx2) = pair(Rules { silent_after_data: true, ..Default::default() }, Rules::default());
+    let e = Estate::new(two_exchangers(), mx1.addr.port());
+    let mut q = e.queue(&["ops@example.net"]);
+    assert!(matches!(e.deliverer().attempt(&mut q), Outcome::Deferred(_)));
+    assert_eq!((mx1.messages().len(), mx2.messages().len()), (1, 0), "the recipient has it once");
+    assert!(q.last_error.contains("its answer did not come"), "{}", q.last_error);
+}
+
+#[test]
+fn a_message_without_an_answer_goes_neither_to_the_next_smarthost_nor_directly() {
+    let (first, second) = (Sink::start(Rules { silent_after_data: true, ..Default::default() }), Sink::start(Rules::default()));
+    let e = Estate::new(dns(), second.addr.port());
+    e.delivery(&Delivery { mode: Mode::Provider, provider: Some(smarthost(&first)), fallbacks: vec![smarthost(&second)], fallback_direct: true, ..Default::default() });
+    let mut q = e.queue(&["ops@example.net"]);
+    assert!(matches!(e.deliverer().attempt(&mut q), Outcome::Deferred(_)));
+    assert_eq!((first.messages().len(), second.messages().len()), (1, 0));
+}
+
+/// MA2: an exchanger that refuses the relay in its greeting says nothing about the mail.
+#[test]
+fn a_greeting_with_5xx_goes_on_to_the_next_exchanger_and_alone_it_defers() {
+    let no = || Rules { greet: Some("554 5.7.1 no service for you".into()), ..Default::default() };
+    let (_mx1, mx2) = pair(no(), Rules::default());
+    let e = Estate::new(two_exchangers(), mx2.addr.port());
+    let mut q = e.queue(&["ops@example.net"]);
+    assert_eq!(e.deliverer().attempt(&mut q), Outcome::Delivered);
+    assert_eq!(mx2.messages().len(), 1);
+    let alone = Sink::start(no());
+    let e = Estate::new(dns(), alone.addr.port());
+    let mut q = e.queue(&["ops@example.net"]);
+    assert!(matches!(e.deliverer().attempt(&mut q), Outcome::Deferred(_)), "the block may be lifted before the mail is too old");
+}
+
+/// MA1: a password that was changed at the provider bounces nothing.
+#[test]
+fn a_refused_login_goes_on_to_the_next_smarthost_and_alone_it_defers() {
+    let pki = fndn_tls::testkit::TestPki::new(fndn_tls::testkit::CertKind::EcdsaP256).unwrap();
+    let tls = || Some(mail_core::sink::server_config(&pki.cert_pem, &pki.key_pem));
+    let first = Sink::start(Rules { tls: tls(), login: Some(("ao-relay".into(), "the new one".into())), ..Default::default() });
+    let second = Sink::start(Rules::default());
+    let mut e = Estate::new(dns(), 9);
+    e.env.insert("AO_MAIL_TLS_CA_FILE".into(), pki.ca_pem.display().to_string());
+    let one = Smarthost { host: "localhost".into(), starttls: true, smtp_user: "ao-relay".into(), ..smarthost(&first) };
+    e.delivery(&Delivery { mode: Mode::Provider, provider: Some(one.clone()), ..Default::default() });
+    let mut q = e.queue(&["ops@example.net"]);
+    assert!(matches!(e.deliverer().attempt(&mut q), Outcome::Deferred(_)), "{:?}", q.last_error);
+    assert!(q.last_error.contains("the login: 535"), "{}", q.last_error);
+    e.delivery(&Delivery { mode: Mode::Provider, provider: Some(one), fallbacks: vec![smarthost(&second)], ..Default::default() });
+    let mut q = e.queue(&["ops@example.net"]);
+    assert_eq!(e.deliverer().attempt(&mut q), Outcome::Delivered);
+    assert_eq!((first.messages().len(), second.messages().len()), (0, 1));
+}
+
+/// MA4: the state of a message whose directory takes no writing.
+#[test]
+fn who_has_the_mail_is_not_forgotten_when_the_queue_takes_no_writing() {
+    use std::os::unix::fs::PermissionsExt;
+    if unsafe { libc_geteuid() } == 0 {
+        return; // (root writes anywhere)
+    }
+    let queue = Arc::new(std::sync::Mutex::new(std::path::PathBuf::new()));
+    let dir = queue.clone();
+    // the disk is full from the moment the second recipient is asked for
+    let mx = Sink::start(Rules {
+        rcpt: Some(Arc::new(move |a: &str| {
+            a.starts_with("later").then(|| {
+                std::fs::set_permissions(&*dir.lock().unwrap(), std::fs::Permissions::from_mode(0o500)).unwrap();
+                "451 4.2.1 later".to_string()
+            })
+        })),
+        ..Default::default()
+    });
+    let e = Estate::new(dns(), mx.addr.port());
+    let q = e.queue(&["now@example.net", "later@example.net"]);
+    let store = Store::new(&e.paths);
+    *queue.lock().unwrap() = store.queue.clone();
+    let w = e.deliverer();
+    // each pass reads the message from the disk, as the worker does
+    let pass = || w.attempt(&mut store.load(&q.id).unwrap().unwrap());
+    assert!(matches!(pass(), Outcome::Deferred(_)));
+    assert_eq!(mx.messages().len(), 1);
+    pass();
+    pass();
+    assert_eq!(mx.messages().len(), 1, "now@ has it: not again");
+    std::fs::set_permissions(&store.queue, std::fs::Permissions::from_mode(0o700)).unwrap();
+    pass();
+    let back = store.load(&q.id).unwrap().unwrap();
+    assert_eq!(back.rcpts.iter().map(|r| r.state).collect::<Vec<_>>(), [RcptState::Sent, RcptState::Pending], "written as soon as it can be");
+    assert!(e.audit().contains("queue-not-written"));
+}
+
+extern "C" {
+    #[link_name = "geteuid"]
+    fn libc_geteuid() -> u32;
+}
+
+/// MA6: a message a person dropped while the worker had it in its list: nothing is sent, no bounce.
+#[test]
+fn a_dropped_message_is_neither_sent_nor_bounced() {
+    let mx = Sink::start(Rules::default());
+    let mut e = Estate::new(dns(), mx.addr.port());
+    e.env.insert("AO_MAIL_BOUNCE_TO".into(), "postmaster@example.net".into());
+    let mut q = e.queue(&["ops@example.net"]);
+    let store = Store::new(&e.paths);
+    store.remove(&q.id).unwrap();
+    assert_eq!(e.deliverer().attempt(&mut q), Outcome::Dropped);
+    assert!(store.list().unwrap().is_empty(), "no notice is queued");
+    assert!(mx.messages().is_empty());
+}
+
+/// MA7: a message a rate holds back was not tried: no attempt is counted, it is due when the rate has room.
+#[test]
+fn waiting_for_a_rate_is_no_attempt() {
+    let mx = Sink::start(Rules::default());
+    let e = Estate::new(dns(), mx.addr.port());
+    e.delivery(&Delivery { direct: Direct { tls: None, rate_per_domain: Some(1) }, mode: Mode::Direct, ..Default::default() });
+    let w = e.deliverer();
+    assert_eq!(w.attempt(&mut e.queue(&["a@example.net"])), Outcome::Delivered);
+    let mut b = e.queue(&["b@example.net"]);
+    for _ in 0..3 {
+        let Outcome::Deferred(at) = w.attempt(&mut b) else { panic!("the rate is used up") };
+        assert!(at <= mail_core::queue::now() + 61, "within the minute of the rate");
+    }
+    assert_eq!(b.attempts, 0);
+}
+
+/// MA5: an envelope that does not read is told, and the health is not green.
+#[test]
+fn an_unreadable_message_is_told_once() {
+    let mx = Sink::start(Rules::default());
+    let e = Estate::new(dns(), mx.addr.port());
+    let q = e.queue(&["ops@example.net"]);
+    let store = Store::new(&e.paths);
+    std::fs::write(store.queue.join(format!("{}.json", q.id)), "").unwrap();
+    let w = e.deliverer();
+    w.run_once();
+    w.run_once();
+    assert_eq!(e.audit().matches("queue-file-unreadable").count(), 1, "{}", e.audit());
+    assert!(mail_core::health::queue_numbers(&store).unwrap_err().contains("do not read"));
+}
+
+/// MA8: `test message --via now` sends its message itself; the relay that runs beside it leaves it alone.
+#[test]
+fn a_held_message_is_not_the_relays() {
+    let mx = Sink::start(Rules::default());
+    let e = Estate::new(dns(), mx.addr.port());
+    let mut q = Store::new(&e.paths).enqueue_held("noreply@example.org", &["ops@example.net".into()], MSG, "cli", mail_core::queue::now() + 600).unwrap();
+    assert_eq!(e.deliverer().run_once(), 0);
+    assert_eq!(e.deliverer().attempt(&mut q), Outcome::Delivered);
+    assert_eq!(mx.messages().len(), 1);
+}

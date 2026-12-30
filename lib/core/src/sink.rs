@@ -41,6 +41,8 @@ pub struct Rules {
     pub ext: Vec<String>,
     /// Another greeting than 220 (`421 … busy`): the session ends after it.
     pub greet: Option<String>,
+    /// Take the message and end the session without an answer to it.
+    pub silent_after_data: bool,
 }
 
 /// A running sink.
@@ -51,7 +53,12 @@ pub struct Sink {
 
 impl Sink {
     pub fn start(rules: Rules) -> Sink {
-        let l = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
+        Sink::start_at(SocketAddr::from(([127, 0, 0, 1], 0)), rules)
+    }
+
+    /// [`Sink::start`] at an address of the loopback (a second exchanger on the first one's port).
+    pub fn start_at(at: SocketAddr, rules: Rules) -> Sink {
+        let l = TcpListener::bind(at).expect("a loopback port");
         let addr = l.local_addr().unwrap();
         let got = Arc::new(Mutex::new(Vec::new()));
         let g = got.clone();
@@ -195,6 +202,9 @@ fn session(tcp: TcpStream, rules: &Rules, got: &Mutex<Vec<Got>>) -> std::io::Res
                 data.extend_from_slice(if l.starts_with(b"..") { &l[1..] } else { &l });
             }
             got.lock().unwrap().push(Got { from: from.clone(), rcpts: std::mem::take(&mut rcpts), data, tls, login: login.clone(), mail_params: mail_params.clone(), rcpt_params: std::mem::take(&mut rcpt_params) });
+            if rules.silent_after_data {
+                return Ok(());
+            }
             say(&mut r, "250 2.0.0 taken")?;
         } else if up == "QUIT" {
             say(&mut r, "221 bye")?;

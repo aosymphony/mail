@@ -132,7 +132,8 @@ aoex mail delete smarthost --host H [--port P] [--dry-run true|false]
 aoex mail show routes [--output …]
 ```
 
-- The further smarthosts are tried in order after the provider when one does not answer or answers 4xx for the whole message (audit `failover`); a 5xx stops the order.
+- The further smarthosts are tried in order after the provider when one does not answer, refuses the relay itself (its greeting, the login: whatever the code) or answers 4xx for the whole message (audit `failover`); a 5xx for the message stops the order.
+- A server that was given the whole message and does not answer may have taken it: no other one gets it in that attempt, the next attempt follows the backoff.
 - The same host and port twice is refused (exit 3); `delete smarthost` removes further smarthosts only (the provider is `set delivery`'s).
 - `show routes`: the order (1. the provider, 2. … the further smarthosts, last `direct` when `--fallback-direct true`), and the routes.
 

@@ -705,7 +705,9 @@ pub fn test_delivery(env: &Env, to: &str, from: &str, via: ViaArg, wait_for: u64
         ViaArg::Now => {
             let msg_bytes = mail_core::smtp_server::stamp(body.as_bytes(), "aoex-mail-test", std::net::IpAddr::from([127, 0, 0, 1]), &env.settings.helo, &from);
             let store = Store::new(&env.paths);
-            let mut q = store.enqueue(&from, &[to.full()], &msg_bytes, "cli").map_err(|e| fail(3, 1004, &[("reason", &e.to_string())]))?;
+            // held: a relay that runs here must not send it too; it takes it over when this command does not end
+            let hold = mail_core::queue::now() + env.settings.timeout_secs.saturating_mul(20);
+            let mut q = store.enqueue_held(&from, &[to.full()], &msg_bytes, "cli", hold).map_err(|e| fail(3, 1004, &[("reason", &e.to_string())]))?;
             env.audit(json!({"at": mail_core::audit::now(), "by": mail_core::audit::account(), "action": "test-queued", "id": q.id, "domains": q.domains()}));
             let w = Deliverer::new(env.paths.clone(), env.settings.clone());
             let outcome = w.attempt(&mut q).word().to_string();
