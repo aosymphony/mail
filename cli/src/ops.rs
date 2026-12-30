@@ -415,6 +415,38 @@ pub fn show_queue(env: &Env, state: StateArg, output: Output) -> Result<ExitCode
     Ok(ExitCode::SUCCESS)
 }
 
+pub fn show_dmarc_reports(from: &std::path::Path, domain: &str, output: Output) -> Result<ExitCode, Fail> {
+    let (all, bad) = mail_core::dmarc::collect(from).map_err(|e| fail(3, 1025, &[("reason", &e)]))?;
+    for (f, why) in &bad {
+        eprintln!("{}", msg(1026, &[("file", &f.display().to_string()), ("reason", why)]));
+    }
+    if all.is_empty() {
+        return Err(fail(3, 1025, &[("reason", &format!("{}: no file there is a report", from.display()))]));
+    }
+    let ds = mail_core::dmarc::domains(&all, domain);
+    let v = json!({
+        "domains": ds.iter().map(|d| json!({
+            "domain": d.domain, "policy": d.policy, "reports": d.reports, "receivers": d.receivers, "from": d.from, "to": d.to,
+            "messages": d.messages, "passed": d.passed, "failed": d.failed, "quarantined": d.quarantined, "rejected": d.rejected,
+            "failing": d.failing.iter().map(|(a, n)| json!({"source": a, "messages": n})).collect::<Vec<_>>(),
+        })).collect::<Vec<_>>(),
+        "unread": bad.iter().map(|(f, why)| json!({"file": f, "reason": why})).collect::<Vec<_>>(),
+    });
+    let mut t = vec![format!("{:<30} {:<10} {:>7} {:>9} {:>9} {:>7} {:>6} {:>7}", "DOMAIN", "POLICY", "REPORTS", "MESSAGES", "PASSED", "FAILED", "ASIDE", "REFUSED")];
+    for d in &ds {
+        t.push(format!("{:<30} {:<10} {:>7} {:>9} {:>9} {:>7} {:>6} {:>7}", d.domain, d.policy, d.reports, d.messages, d.passed, d.failed, d.quarantined, d.rejected));
+        t.extend(d.failing.iter().take(20).map(|(a, n)| format!("  failed from {a}: {n}")));
+        if d.failing.len() > 20 {
+            t.push(format!("  and {} more addresses (--output json)", d.failing.len() - 20));
+        }
+    }
+    if ds.is_empty() {
+        t = vec![format!("no report names {domain}")];
+    }
+    out(output, &v, &t.join("\n"));
+    Ok(ExitCode::SUCCESS)
+}
+
 fn needed(env: &Env, domain: &str) -> Result<Vec<mail_core::records::Needed>, Fail> {
     let domain = domain.trim().trim_end_matches('.').to_ascii_lowercase();
     mail_core::addr::check_domain(&domain).map_err(|e| fail(3, 1009, &[("reason", &e)]))?;

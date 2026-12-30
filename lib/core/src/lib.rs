@@ -19,6 +19,7 @@
 //!   counts, never an address's local part, a subject, a body or a link.
 //! - [`health`] — the health contract; [`serve`] the daemon; [`metrics`]
 //!   the delivery metrics (Prometheus text on the health listener).
+//! - [`dmarc`] — the aggregate reports receivers send, read from files.
 //! - [`mtasts`], [`dane`], [`tlsrpt`] — MTA-STS, DANE and TLS reporting of
 //!   direct delivery; [`dsn`] the delivery status notifications; [`idn`]
 //!   the ASCII form of a Unicode domain (SMTPUTF8).
@@ -29,6 +30,7 @@ pub mod config;
 pub mod dane;
 pub mod deliver;
 pub mod dkim;
+pub mod dmarc;
 pub mod dns;
 pub mod dsn;
 pub mod health;
