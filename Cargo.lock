@@ -171,7 +171,7 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 [[package]]
 name = "cfgs-lib"
 version = "1.0.0"
-source = "git+https://github.com/aosymphony/cfgs.git?tag=v1.1.89#cec594ed24841bfcb255ca418987c6fd133bf6e9"
+source = "git+https://github.com/aosymphony/cfgs.git?tag=v1.1.90#e813720bd005ba73903aa931cdd5b06a4d2e7653"
 dependencies = [
  "fndn-prim",
  "libc",
@@ -272,7 +272,7 @@ checksum = "1d07550c9036bf2ae0c684c4297d503f838287c83c53686d05370d0e139ae570"
 [[package]]
 name = "command-spec"
 version = "1.0.0"
-source = "git+https://github.com/aosymphony/clap.git?tag=v1.1.89#a7d45dd6cd01144ee3a1c3d525c32dd0e09ccdb9"
+source = "git+https://github.com/aosymphony/clap.git?tag=v1.1.90#ffa6f1c6b51ebac3162313068bb497046cd8cb10"
 dependencies = [
  "anyhow",
  "base64",
@@ -313,7 +313,7 @@ dependencies = [
 [[package]]
 name = "crlt-lib"
 version = "1.0.0"
-source = "git+https://github.com/aosymphony/crlt.git?tag=v1.1.89#ed7efb256530471164047b0f4f2fbd667855c4f7"
+source = "git+https://github.com/aosymphony/crlt.git?tag=v1.1.90#d8e0c119f573d4ab875adce09fdc100df50d6ac7"
 dependencies = [
  "chrono",
  "regex",
@@ -386,7 +386,7 @@ checksum = "3e44f110d1777dc6559a51e7d45083945ded4f1bf3305494350f693b6d20b9c8"
 [[package]]
 name = "fndn-health"
 version = "1.0.0"
-source = "git+https://github.com/aosymphony/fndn.git?tag=v1.1.89#542f54d9b846452f38488ecd16313766d1e66e03"
+source = "git+https://github.com/aosymphony/fndn.git?tag=v1.1.90#b95bde70b1a2fef34fde74b003351919a90950ba"
 dependencies = [
  "chrono",
  "serde",
@@ -396,7 +396,7 @@ dependencies = [
 [[package]]
 name = "fndn-prim"
 version = "1.0.0"
-source = "git+https://github.com/aosymphony/fndn.git?tag=v1.1.89#542f54d9b846452f38488ecd16313766d1e66e03"
+source = "git+https://github.com/aosymphony/fndn.git?tag=v1.1.90#b95bde70b1a2fef34fde74b003351919a90950ba"
 dependencies = [
  "libc",
  "serde",
@@ -409,7 +409,7 @@ dependencies = [
 [[package]]
 name = "fndn-tls"
 version = "1.0.0"
-source = "git+https://github.com/aosymphony/fndn.git?tag=v1.1.89#542f54d9b846452f38488ecd16313766d1e66e03"
+source = "git+https://github.com/aosymphony/fndn.git?tag=v1.1.90#b95bde70b1a2fef34fde74b003351919a90950ba"
 dependencies = [
  "fndn-prim",
  "rustls",
@@ -621,7 +621,7 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 [[package]]
 name = "msgh-lib"
 version = "0.1.0"
-source = "git+https://github.com/aosymphony/msgh.git?tag=v1.1.89#1398b11710e00802636a02956c2873ed4b5430c5"
+source = "git+https://github.com/aosymphony/msgh.git?tag=v1.1.90#3095fefdf310f9e2d4d38e2f7fb709404996b395"
 dependencies = [
  "chrono",
  "crlt-lib",
@@ -693,7 +693,7 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 [[package]]
 name = "policy-lib"
 version = "1.0.0"
-source = "git+https://github.com/aosymphony/clap.git?tag=v1.1.89#a7d45dd6cd01144ee3a1c3d525c32dd0e09ccdb9"
+source = "git+https://github.com/aosymphony/clap.git?tag=v1.1.90#ffa6f1c6b51ebac3162313068bb497046cd8cb10"
 dependencies = [
  "anyhow",
  "chrono",
@@ -724,7 +724,7 @@ dependencies = [
 [[package]]
 name = "prvd-manifest"
 version = "1.0.0"
-source = "git+https://github.com/aosymphony/prvd.git?tag=v1.1.89#995e8cbd3b725ac0bf11844654b16ef3771f9064"
+source = "git+https://github.com/aosymphony/prvd.git?tag=v1.1.90#c9e5793e4a5091b1cc69bff625af9a8d9f9d83c3"
 dependencies = [
  "fndn-prim",
  "prvd-protocol",
@@ -736,7 +736,7 @@ dependencies = [
 [[package]]
 name = "prvd-protocol"
 version = "1.0.0"
-source = "git+https://github.com/aosymphony/prvd.git?tag=v1.1.89#995e8cbd3b725ac0bf11844654b16ef3771f9064"
+source = "git+https://github.com/aosymphony/prvd.git?tag=v1.1.90#c9e5793e4a5091b1cc69bff625af9a8d9f9d83c3"
 dependencies = [
  "fndn-prim",
  "libc",
@@ -1364,7 +1364,7 @@ dependencies = [
 [[package]]
 name = "workflow-spec"
 version = "1.0.0"
-source = "git+https://github.com/aosymphony/wfsp.git?tag=v1.1.89#5d83840bc55f94cbe3a7776b16435e221a7df0ac"
+source = "git+https://github.com/aosymphony/wfsp.git?tag=v1.1.90#884657391244f3f42013b38c7a07325e982d8f59"
 dependencies = [
  "fndn-prim",
  "indexmap",
@@ -1377,7 +1377,7 @@ dependencies = [
 [[package]]
 name = "workload-spec"
 version = "1.0.0"
-source = "git+https://github.com/aosymphony/wlsp.git?tag=v1.1.89#377f8a378d2c63327354a7b58d39acd78ef8d305"
+source = "git+https://github.com/aosymphony/wlsp.git?tag=v1.1.90#b86f20ae1e9b804db8b47fab17f2d1f71e8f07ef"
 dependencies = [
  "fndn-prim",
  "serde",
@@ -1386,7 +1386,7 @@ dependencies = [
 [[package]]
 name = "workload-worklist"
 version = "1.0.0"
-source = "git+https://github.com/aosymphony/wlsp.git?tag=v1.1.89#377f8a378d2c63327354a7b58d39acd78ef8d305"
+source = "git+https://github.com/aosymphony/wlsp.git?tag=v1.1.90#b86f20ae1e9b804db8b47fab17f2d1f71e8f07ef"
 dependencies = [
  "fndn-prim",
  "libc",
