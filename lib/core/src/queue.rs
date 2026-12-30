@@ -229,6 +229,15 @@ impl Store {
 
     /// [`Store::enqueue`] with each recipient's DSN parameters and the envelope's.
     pub fn enqueue_with(&self, from: &str, rcpts: Vec<Rcpt>, data: &[u8], client: &str, envelope: Envelope) -> std::io::Result<Queued> {
+        self.enqueue_from(from, rcpts, data, client, envelope, 0)
+    }
+
+    /// [`Store::enqueue`], not due before `at`: the caller sends it itself, and a relay that runs beside it must not.
+    pub fn enqueue_held(&self, from: &str, rcpts: &[String], data: &[u8], client: &str, at: u64) -> std::io::Result<Queued> {
+        self.enqueue_from(from, rcpts.iter().map(|a| Rcpt::new(a)).collect(), data, client, Envelope::default(), at)
+    }
+
+    fn enqueue_from(&self, from: &str, rcpts: Vec<Rcpt>, data: &[u8], client: &str, envelope: Envelope, next_attempt: u64) -> std::io::Result<Queued> {
         let id = new_id();
         let q = Queued {
             id: id.clone(),
@@ -238,7 +247,7 @@ impl Store {
             size: data.len() as u64,
             client: client.to_string(),
             attempts: 0,
-            next_attempt: 0,
+            next_attempt,
             state: State::Queued,
             last_error: String::new(),
             failed_at: None,
@@ -258,7 +267,14 @@ impl Store {
 
     /// Every message, the queue's and the failed ones, oldest first.
     pub fn list(&self) -> std::io::Result<Vec<Queued>> {
+        self.scan().map(|(q, _)| q)
+    }
+
+    /// [`Store::list`], and the envelopes that do not read, each with its reason: their mail lies there and nobody
+    /// delivers it.
+    pub fn scan(&self) -> std::io::Result<(Vec<Queued>, Vec<(PathBuf, String)>)> {
         let mut out = Vec::new();
+        let mut bad = Vec::new();
         for dir in [&self.queue, &self.failed] {
             let rd = match std::fs::read_dir(dir) {
                 Ok(r) => r,
@@ -270,15 +286,17 @@ impl Store {
                 if p.extension().and_then(|x| x.to_str()) != Some("json") || p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with('.')) {
                     continue;
                 }
-                if let Ok(t) = std::fs::read(&p) {
-                    if let Ok(q) = serde_json::from_slice::<Queued>(&t) {
-                        out.push(q);
-                    }
+                match std::fs::read(&p).and_then(|t| serde_json::from_slice::<Queued>(&t).map_err(std::io::Error::other)) {
+                    Ok(q) => out.push(q),
+                    // (delivered or dropped since the directory was read)
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(e) => bad.push((p, e.to_string())),
                 }
             }
         }
         out.sort_by(|a, b| (a.received, &a.id).cmp(&(b.received, &b.id)));
-        Ok(out)
+        bad.sort();
+        Ok((out, bad))
     }
 
     /// One message by id.

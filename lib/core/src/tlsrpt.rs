@@ -84,13 +84,16 @@ pub fn failure_type(why: &str) -> &'static str {
     }
 }
 
-/// The `rua` https: URLs `domain` publishes for TLS reports.
-pub fn rua_https(r: &Resolver, domain: &str) -> Vec<String> {
-    let txt = r.txt(&format!("_smtp._tls.{domain}")).unwrap_or_default();
-    txt.iter()
+/// The addresses `domain` publishes for TLS reports (`https://…`,
+/// `mailto:…`); an error where the DNS gives no answer.
+fn published(r: &Resolver, domain: &str) -> Result<Vec<String>, String> {
+    let txt = r.txt(&format!("_smtp._tls.{domain}"))?;
+    Ok(txt
+        .iter()
         .filter(|t| t.trim_start().starts_with("v=TLSRPTv1"))
-        .flat_map(|t| t.split(';').filter_map(|p| p.trim().strip_prefix("rua=")).flat_map(|v| v.split(',')).map(|u| u.trim().to_string()).filter(|u| u.starts_with("https://")).collect::<Vec<_>>())
-        .collect()
+        .flat_map(|t| t.split(';').filter_map(|p| p.trim().strip_prefix("rua=")).flat_map(|v| v.split(',')).map(|u| u.trim().to_string()).collect::<Vec<_>>())
+        .filter(|u| u.starts_with("https://") || u.strip_prefix("mailto:").is_some_and(|a| crate::addr::Addr::parse(a).is_ok()))
+        .collect())
 }
 
 /// CRC-32 (IEEE) of `data`, as gzip keeps it.
@@ -135,16 +138,6 @@ pub fn post(r: &Resolver, s: &Settings, url: &str, report: &serde_json::Value) -
     crate::mtasts::https_post(r, &host, port, &path, "application/tlsrpt+gzip", &body, &ca, std::time::Duration::from_secs(s.timeout_secs.min(30)))
 }
 
-/// The `rua` mailto: addresses `domain` publishes for TLS reports.
-pub fn rua(r: &Resolver, domain: &str) -> Vec<String> {
-    let txt = r.txt(&format!("_smtp._tls.{domain}")).unwrap_or_default();
-    txt.iter()
-        .filter(|t| t.trim_start().starts_with("v=TLSRPTv1"))
-        .flat_map(|t| t.split(';').filter_map(|p| p.trim().strip_prefix("rua=")).flat_map(|v| v.split(',')).filter_map(|u| u.trim().strip_prefix("mailto:")).map(str::to_string).collect::<Vec<_>>())
-        .filter(|a| crate::addr::Addr::parse(a).is_ok())
-        .collect()
-}
-
 /// The RFC 8460 report of `domain` for `day`.
 pub fn report(s: &Settings, day: &str, domain: &str, d: &Day, contact: &str) -> serde_json::Value {
     let failures: Vec<_> = d
@@ -181,41 +174,76 @@ pub fn mail(s: &Settings, from: &str, to: &str, domain: &str, day: &str, report:
     .into_bytes()
 }
 
-/// Queues the reports of every finished day not sent yet (once per day and
-/// domain; a domain without a mailto: rua gets none): the number queued.
+/// How long a report that could not be handed over is tried again (every
+/// hour), counted from the end of its day: RFC 8460 §5.4 asks for 24 hours.
+const REPORT_TRIES_SECS: u64 = 2 * 86_400;
+
+/// What was handed over of a day, one `<domain> <address>` a line, so that a
+/// second attempt sends only what is missing.
+fn told_file(paths: &Paths, day: &str) -> std::path::PathBuf {
+    paths.tlsrpt_dir().join(format!("{day}.told"))
+}
+
+/// Queues the reports of every finished day not sent yet (once per day,
+/// domain and address; a domain without a rua gets none): the number handed
+/// over. One that fails is tried again at the next call until
+/// [`REPORT_TRIES_SECS`] are over.
 pub fn send_due(paths: &Paths, s: &Settings, r: &Resolver, from: &str, t: u64) -> usize {
     let today = day_of(t);
+    let last_try = day_of(t.saturating_sub(REPORT_TRIES_SECS));
     let Ok(rd) = std::fs::read_dir(paths.tlsrpt_dir()) else { return 0 };
     let mut n = 0;
     let store = crate::queue::Store::new(paths);
+    let say = |v: serde_json::Value| {
+        crate::audit::log(&v);
+        let _ = crate::audit::append(&paths.audit_file(), &v);
+    };
     for e in rd.flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
         let Some(day) = name.strip_suffix(".json") else { continue };
         if day >= today.as_str() || day.len() != 10 || paths.tlsrpt_dir().join(format!("{day}.sent")).exists() {
             continue;
         }
+        let mut told: Vec<String> = std::fs::read_to_string(told_file(paths, day)).unwrap_or_default().lines().map(str::to_string).collect();
+        let mut missing = 0;
         for (domain, d) in load(paths, day) {
-            for url in rua_https(r, &domain) {
-                let rep = report(s, day, &domain, &d, from);
-                let code = post(r, s, &url, &rep);
-                let line = json!({"at": crate::audit::now(), "action": "tlsrpt-posted", "day": day, "domain": domain, "status": code.as_ref().map(|c| c.to_string()).unwrap_or_else(|e| crate::addr::redact(e))});
-                crate::audit::log(&line);
-                let _ = crate::audit::append(&paths.audit_file(), &line);
-                if matches!(code, Ok(200..=299)) {
-                    n += 1;
+            let urls = match published(r, &domain) {
+                Ok(u) => u,
+                Err(e) => {
+                    missing += 1;
+                    say(json!({"at": crate::audit::now(), "action": "tlsrpt-failed", "day": day, "domain": domain, "error": crate::addr::redact(&e)}));
+                    continue;
                 }
-            }
-            for to in rua(r, &domain) {
+            };
+            for url in urls {
+                let key = format!("{domain} {url}");
+                if told.contains(&key) {
+                    continue;
+                }
                 let rep = report(s, day, &domain, &d, from);
-                if store.enqueue(from, std::slice::from_ref(&to), &mail(s, from, &to, &domain, day, &rep), "relay").is_ok() {
+                let ok = if let Some(to) = url.strip_prefix("mailto:") {
+                    let queued = store.enqueue(from, &[to.to_string()], &mail(s, from, to, &domain, day, &rep), "relay").is_ok();
+                    say(json!({"at": crate::audit::now(), "action": if queued { "tlsrpt-queued" } else { "tlsrpt-failed" }, "day": day, "domain": domain}));
+                    queued
+                } else {
+                    let code = post(r, s, &url, &rep);
+                    say(json!({"at": crate::audit::now(), "action": "tlsrpt-posted", "day": day, "domain": domain, "status": code.as_ref().map(|c| c.to_string()).unwrap_or_else(|e| crate::addr::redact(e))}));
+                    matches!(code, Ok(200..=299))
+                };
+                if ok {
                     n += 1;
-                    let line = json!({"at": crate::audit::now(), "action": "tlsrpt-queued", "day": day, "domain": domain});
-                    crate::audit::log(&line);
-                    let _ = crate::audit::append(&paths.audit_file(), &line);
+                    told.push(key);
+                    // written at once: a stop here sends none of them again
+                    let _ = crate::queue::write_atomic(&told_file(paths, day), (told.join("\n") + "\n").as_bytes(), 0o640);
+                } else {
+                    missing += 1;
                 }
             }
         }
-        let _ = crate::queue::write_atomic(&paths.tlsrpt_dir().join(format!("{day}.sent")), b"", 0o640);
+        if missing == 0 || day < last_try.as_str() {
+            let _ = crate::queue::write_atomic(&paths.tlsrpt_dir().join(format!("{day}.sent")), b"", 0o640);
+            let _ = std::fs::remove_file(told_file(paths, day));
+        }
     }
     n
 }
@@ -224,6 +252,35 @@ pub fn send_due(paths: &Paths, s: &Settings, r: &Resolver, from: &str, t: u64) -
 mod tests {
     use super::*;
     use crate::dns::{standin, Rdata, T_TXT};
+
+    #[test]
+    fn a_report_that_could_not_be_handed_over_is_tried_again_and_no_other_twice() {
+        let d = tempfile::tempdir().unwrap();
+        let paths = Paths { home: d.path().join("h"), data: d.path().join("d") };
+        let s = Settings::load(&paths, &|k| (k == "AO_MAIL_SMTP_HELO").then(|| "relay.example.org".into())).unwrap();
+        let now = crate::queue::now();
+        record(&paths, now - 86_400, "example.net", "sts", &[], &[], "mx.example.net", None);
+        let wait = std::time::Duration::from_millis(300);
+        let from = "noreply@relay.example.org";
+        // no DNS: nobody knows where the report goes
+        let deaf = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let none = Resolver::new(&[deaf.local_addr().unwrap().to_string()], wait).unwrap();
+        assert_eq!(send_due(&paths, &s, &none, from, now), 0);
+        // the mail is queued; the https address (no such host) takes nothing
+        let a = standin(|n, t| match (n, t) {
+            ("_smtp._tls.example.net", T_TXT) => Some(vec![Rdata::Txt("v=TLSRPTv1; rua=mailto:tls@example.net,https://r.example.net/x".into())]),
+            _ => None,
+        });
+        let r = Resolver::new(&[a.to_string()], wait).unwrap();
+        assert_eq!(send_due(&paths, &s, &r, from, now), 1, "the DNS answers again: the report is not lost");
+        let sent = paths.tlsrpt_dir().join(format!("{}.sent", day_of(now - 86_400)));
+        assert!(!sent.exists(), "the https address still waits for it");
+        assert_eq!(send_due(&paths, &s, &r, from, now), 0, "the mail does not go twice");
+        assert_eq!(crate::queue::Store::new(&paths).list().unwrap().len(), 1);
+        // given up after its time
+        send_due(&paths, &s, &r, from, now + 3 * 86_400);
+        assert!(sent.exists());
+    }
 
     #[test]
     fn a_day_is_counted_and_reported_to_the_published_address_once() {
@@ -241,7 +298,7 @@ mod tests {
             _ => None,
         });
         let r = Resolver::new(&[a.to_string()], std::time::Duration::from_secs(2)).unwrap();
-        assert_eq!(rua(&r, "example.net"), vec!["tls@example.net"]);
+        assert_eq!(published(&r, "example.net").unwrap(), vec!["mailto:tls@example.net", "https://r.example.net/x"]);
         assert_eq!(send_due(&paths, &s, &r, "noreply@relay.example.org", crate::queue::now()), 1, "yesterday's, not today's");
         assert_eq!(send_due(&paths, &s, &r, "noreply@relay.example.org", crate::queue::now()), 0, "once");
         let q = crate::queue::Store::new(&paths).list().unwrap();

@@ -77,6 +77,12 @@ messages:
   1024:
     severity: E
     text: "the metrics cannot be read — {reason}"
+  1025:
+    severity: E
+    text: "no DMARC report can be read — {reason}"
+  1026:
+    severity: W
+    text: "{file} is left out: no DMARC report — {reason}"
   # ── the shared policy command (ao-clap policy-lib; block 8000-8099 in
   # every family) ─────────────────────────────────────────────────
   8001:

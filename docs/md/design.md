@@ -126,5 +126,5 @@ topic: design
 ## What is not built
 
 - The queue of a node waits for its node: no handover to a peer (a design on the Raft substrate).
-- DMARC aggregate reports are not received: the relay receives no mail; `mail.dns.dmarc-rua` only names the mailbox in the record.
+- DMARC aggregate reports are not received: the relay receives no mail; `mail.dns.dmarc-rua` names the mailbox in the record, and `aoex mail show dmarc-reports` reads the reports saved from it.
 - Submission from outside the node network (587 with AUTH over TLS): submission stays on the loopback and the node network.

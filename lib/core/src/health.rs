@@ -61,7 +61,10 @@ pub fn provider_observation(answer: Option<Result<String, String>>) -> Observati
 
 /// The queue's numbers: queued, the oldest waiting message's age, failed.
 pub fn queue_numbers(store: &Store) -> Result<(usize, u64, usize), String> {
-    let all = store.list().map_err(|e| e.to_string())?;
+    let (all, bad) = store.scan().map_err(|e| e.to_string())?;
+    if let Some((p, e)) = bad.first() {
+        return Err(format!("{} message(s) of the queue do not read, nobody delivers them: {}: {e}", bad.len(), p.display()));
+    }
     let t = now();
     let waiting: Vec<_> = all.iter().filter(|q| q.state != State::Failed).collect();
     let oldest = waiting.iter().map(|q| t.saturating_sub(q.received)).max().unwrap_or(0);

@@ -30,7 +30,8 @@
 //! notification ([`crate::dsn`]). Every outcome is an audit line and a
 //! metric ([`crate::metrics`]).
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 use std::sync::Mutex;
@@ -54,6 +55,8 @@ pub enum Outcome {
     Deferred(u64),
     /// Failed for good (refused or expired).
     Failed,
+    /// Taken out of the queue by a person meanwhile (`drop message`): nothing was sent, nobody is told.
+    Dropped,
 }
 
 impl Outcome {
@@ -62,8 +65,20 @@ impl Outcome {
             Outcome::Delivered => "delivered",
             Outcome::Deferred(_) => "deferred",
             Outcome::Failed => "failed",
+            Outcome::Dropped => "dropped",
         }
     }
+}
+
+/// What the disk is to hold of a message after an attempt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Keep {
+    /// its state: recipients are left
+    Waiting,
+    /// nothing: every recipient has it
+    Delivered,
+    /// it is with the failed ones
+    Failed,
 }
 
 /// The worker: the estate, the rate windows per domain and smarthost, the
@@ -81,6 +96,11 @@ pub struct Deliverer {
     reports_at: Mutex<u64>,
     /// A pass queued a message of its own (a DSN, a bounce notice): the worker passes again at once.
     queued_own: AtomicBool,
+    /// What an attempt came to and the disk did not take (full, gone): the message as it is now. Without it the next
+    /// pass would read the old state and send the mail again to those who have it.
+    unsaved: Mutex<HashMap<String, (Queued, Keep)>>,
+    /// The envelopes that do not read, already told.
+    unread: Mutex<HashSet<PathBuf>>,
 }
 
 /// The secret a `safe://` reference names, read now.
@@ -206,6 +226,8 @@ impl Deliverer {
             last: Mutex::new(None),
             reports_at: Mutex::new(0),
             queued_own: AtomicBool::new(false),
+            unsaved: Mutex::new(HashMap::new()),
+            unread: Mutex::new(HashSet::new()),
         }
     }
 
@@ -213,8 +235,8 @@ impl Deliverer {
         Resolver::new(&self.settings.resolver, Duration::from_secs(self.settings.timeout_secs.min(10)))
     }
 
-    /// Takes one message to `key` under its rate, or says when to wait.
-    fn take_rate(&self, key: &str, per_minute: u32) -> bool {
+    /// Takes one message to `key` under its rate, or says until when to wait.
+    fn take_rate(&self, key: &str, per_minute: u32) -> Result<(), u64> {
         let mut m = self.rate.lock().unwrap_or_else(|p| p.into_inner());
         let w = m.entry(key.to_string()).or_default();
         let now = Instant::now();
@@ -222,10 +244,36 @@ impl Deliverer {
             w.pop_front();
         }
         if w.len() as u32 >= per_minute {
-            return false;
+            let left = w.front().map(|t| Duration::from_secs(60).saturating_sub(now.duration_since(*t))).unwrap_or(Duration::from_secs(60));
+            return Err(crate::queue::now() + left.as_secs() + 1);
         }
         w.push_back(now);
-        true
+        Ok(())
+    }
+
+    /// The disk takes the message's state (or loses the message when it is delivered). What it does not take is kept
+    /// here and tried again before the next attempt; the first time it is an audit line.
+    fn keep(&self, q: &Queued, how: Keep) -> bool {
+        let r = match how {
+            Keep::Waiting => self.store.save(q),
+            Keep::Delivered => self.store.remove(&q.id).map(|_| ()),
+            Keep::Failed => self.store.fail(&mut q.clone(), &q.last_error),
+        };
+        let mut m = self.unsaved.lock().unwrap_or_else(|p| p.into_inner());
+        match r {
+            Ok(()) => {
+                m.remove(&q.id);
+                true
+            }
+            Err(e) => {
+                if m.insert(q.id.clone(), (q.clone(), how)).is_none() {
+                    let line = json!({"at": crate::audit::now(), "action": "queue-not-written", "id": q.id, "error": e.to_string()});
+                    crate::audit::log(&line);
+                    let _ = crate::audit::append(&self.paths.audit_file(), &line);
+                }
+                false
+            }
+        }
     }
 
     /// Until when `domain` waits after throttling (0 = it does not).
@@ -274,6 +322,27 @@ impl Deliverer {
     /// One attempt at `q`'s pending recipients; the message's state saved
     /// (or the message removed when delivered); an audit line.
     pub fn attempt(&self, q: &mut Queued) -> Outcome {
+        // what an attempt before could not write comes first, and nothing is sent while the queue takes no writing:
+        // who got the mail could not be kept either
+        let before = self.unsaved.lock().unwrap_or_else(|p| p.into_inner()).get(&q.id).cloned();
+        if let Some((state, how)) = before {
+            *q = state;
+            let kept = self.keep(q, how);
+            match how {
+                Keep::Delivered => return Outcome::Delivered,
+                Keep::Failed => return Outcome::Failed,
+                Keep::Waiting => {}
+            }
+            if !kept || q.next_attempt > now() {
+                return Outcome::Deferred(q.next_attempt.max(now() + 1));
+            }
+        } else if matches!(self.store.load(&q.id), Ok(None)) {
+            return Outcome::Dropped;
+        } else if !self.keep(q, Keep::Waiting) {
+            // (nothing happened to the message: what is on the disk is right)
+            self.unsaved.lock().unwrap_or_else(|p| p.into_inner()).remove(&q.id);
+            return Outcome::Deferred(now() + 1);
+        }
         if !Delivery::exists(&self.settings.config_file) {
             return self.settle(q, &[], Some(Failure::temp("no delivery is set yet — `aoex mail set delivery`")), Mode::Provider, &[]);
         }
@@ -291,6 +360,8 @@ impl Deliverer {
         };
         let pending: Vec<String> = q.pending().into_iter().map(|r| r.addr.clone()).collect();
         let mut results: Vec<(String, RcptResult)> = Vec::new();
+        // the recipients nothing was tried for: a rate or a pause holds them, until when
+        let mut waits: Vec<(String, u64)> = Vec::new();
         // the recipients that a next hop with DSN took (no "relayed" notice for them)
         let mut dsn_taken: Vec<String> = Vec::new();
         let mut by_way: BTreeMap<Way, Vec<String>> = BTreeMap::new();
@@ -319,7 +390,8 @@ impl Deliverer {
                         }
                         left.clear();
                     }
-                    Err(f) if f.permanent || !then_direct => {
+                    Err(f) if f.permanent || f.unsure || !then_direct => {
+                        waits.extend(f.waits.iter().flat_map(|t| rcpts.iter().map(|r| (r.clone(), *t))));
                         for r in &rcpts {
                             crate::metrics::GLOBAL.attempt(if f.permanent { "failed" } else { "deferred" }, "provider", &Addr::parse(r).map(|a| a.domain).unwrap_or_default());
                             results.push((r.clone(), if f.permanent { RcptResult::Permanent(f.why.clone()) } else { RcptResult::Temporary(f.why.clone()) }));
@@ -341,12 +413,14 @@ impl Deliverer {
                 let until = self.paused_until(&dom);
                 if until > 0 {
                     for r in rcpts {
+                        waits.push((r.clone(), until));
                         results.push((r, RcptResult::Temporary(format!("{dom} throttles: paused until {until} (mail.shaping.pause)"))));
                     }
                     continue;
                 }
-                if !self.take_rate(&dom, rate) {
+                if let Err(at) = self.take_rate(&dom, rate) {
                     for r in rcpts {
+                        waits.push((r.clone(), at));
                         results.push((r, RcptResult::Temporary(format!("the rate for {dom} ({rate} a minute) is used up"))));
                     }
                     continue;
@@ -380,21 +454,28 @@ impl Deliverer {
                 }
             }
         }
-        self.settle(q, &results, None, d.mode, &dsn_taken)
+        // nothing was tried at all: no attempt is counted, and the message is due when the first may go
+        let held = (waits.len() == results.len()).then(|| waits.iter().map(|(_, t)| *t).min()).flatten();
+        self.settle_held(q, &results, None, d.mode, &dsn_taken, held)
     }
 
     /// The smarthosts in order: the first that takes the message; the next
     /// when one does not answer or answers 4xx for the whole message.
     fn via_providers(&self, hosts: &[Smarthost], q: &Queued, rcpts: &[String], data: &[u8]) -> Result<Sent, Failure> {
         let mut last = Failure::temp("mode provider names no smarthost: `aoex mail set delivery --mode provider …`");
+        let mut tried = false;
         for (i, p) in hosts.iter().enumerate() {
-            if p.rate_per_minute > 0 && !self.take_rate(&format!("smarthost {}", p.at()), p.rate_per_minute) {
-                last = Failure::temp(format!("the rate of the smarthost {} ({} a minute) is used up", p.at(), p.rate_per_minute));
-                continue;
+            if p.rate_per_minute > 0 {
+                if let Err(at) = self.take_rate(&format!("smarthost {}", p.at()), p.rate_per_minute) {
+                    let why = format!("the rate of the smarthost {} ({} a minute) is used up", p.at(), p.rate_per_minute);
+                    last = if tried { Failure::temp(why) } else { Failure::wait(why, at) };
+                    continue;
+                }
             }
+            tried = true;
             match self.via_provider(p, q, rcpts, data) {
                 Ok(s) => return Ok(s),
-                Err(f) if f.permanent => return Err(f),
+                Err(f) if f.permanent || f.unsure => return Err(f),
                 Err(f) => {
                     if i + 1 < hosts.len() {
                         let line = json!({"at": crate::audit::now(), "action": "failover", "id": q.id, "from": p.at(), "to": hosts[i + 1].at(), "error": redact(&f.why)});
@@ -504,7 +585,7 @@ impl Deliverer {
                 let s = Session { helo: &self.settings.helo, host: &h, tls, login: None, timeout: Duration::from_secs(self.settings.timeout_secs), extra_ca: &ca };
                 smtp_client::send_ext(tcp, &s, x, &q.from, rcpts, data)
             };
-            let is_tls_failure = |f: &Failure| f.why.contains("tls") || f.why.contains("TLS") || f.why.contains("DANE");
+            let is_tls_failure = |f: &Failure| !f.unsure && (f.why.contains("tls") || f.why.contains("TLS") || f.why.contains("DANE"));
             let mut r = send(tls, &x);
             let tls_failed = r.as_ref().err().is_some_and(is_tls_failure);
             if r.is_ok() || tls_failed {
@@ -526,7 +607,7 @@ impl Deliverer {
             }
             match r {
                 Ok(sent) => return Ok(sent),
-                Err(f) if f.permanent => return Err(f),
+                Err(f) if f.permanent || f.unsure => return Err(f),
                 Err(f) => last = f,
             }
         }
@@ -548,7 +629,14 @@ impl Deliverer {
 
     /// The results written into the message; the outcome.
     fn settle(&self, q: &mut Queued, results: &[(String, RcptResult)], whole: Option<Failure>, mode: Mode, dsn_taken: &[String]) -> Outcome {
-        q.attempts += 1;
+        self.settle_held(q, results, whole, mode, dsn_taken, None)
+    }
+
+    /// [`Deliverer::settle`]; `held`: nothing was tried, a rate or a pause holds the message until then.
+    fn settle_held(&self, q: &mut Queued, results: &[(String, RcptResult)], whole: Option<Failure>, mode: Mode, dsn_taken: &[String], held: Option<u64>) -> Outcome {
+        if held.is_none() {
+            q.attempts += 1;
+        }
         let before: Vec<RcptState> = q.rcpts.iter().map(|r| r.state).collect();
         let mut reason = String::new();
         if let Some(f) = &whole {
@@ -608,17 +696,19 @@ impl Deliverer {
             }
         }
         let outcome = if pending == 0 && failed == 0 {
-            let _ = self.store.remove(&q.id);
+            self.keep(q, Keep::Delivered);
             Outcome::Delivered
         } else if pending == 0 || expired {
-            let _ = self.store.fail(q, &reason);
+            q.last_error = reason.clone();
+            self.keep(q, Keep::Failed);
+            q.state = State::Failed;
             self.bounce(q, &reason);
             Outcome::Failed
         } else {
             q.state = State::Deferred;
             q.last_error = reason.clone();
-            q.next_attempt = now() + backoff(&self.settings.retry_backoff, q.attempts);
-            let _ = self.store.save(q);
+            q.next_attempt = held.unwrap_or_else(|| now() + backoff(&self.settings.retry_backoff, q.attempts));
+            self.keep(q, Keep::Waiting);
             Outcome::Deferred(q.next_attempt)
         };
         let line = json!({
@@ -698,10 +788,30 @@ impl Deliverer {
         }
     }
 
+    /// An envelope that does not read is an audit line, once: its mail is delivered by nobody.
+    fn tell_unread(&self, bad: Vec<(PathBuf, String)>) {
+        let mut told = self.unread.lock().unwrap_or_else(|p| p.into_inner());
+        told.retain(|p| bad.iter().any(|(b, _)| b == p));
+        for (p, e) in bad {
+            if told.insert(p.clone()) {
+                let line = json!({"at": crate::audit::now(), "action": "queue-file-unreadable", "file": p.file_name().and_then(|n| n.to_str()), "error": e});
+                crate::audit::log(&line);
+                let _ = crate::audit::append(&self.paths.audit_file(), &line);
+            }
+        }
+    }
+
     /// Every message due now, once; the number tried.
     pub fn run_once(&self) -> usize {
         self.tls_reports();
-        let Ok(all) = self.store.list() else { return 0 };
+        let (all, bad) = match self.store.scan() {
+            Ok(x) => x,
+            Err(e) => {
+                crate::audit::log(&json!({"at": crate::audit::now(), "action": "queue-not-read", "error": e.to_string()}));
+                return 0;
+            }
+        };
+        self.tell_unread(bad);
         let t = now();
         let mut n = 0;
         for mut q in all.into_iter().filter(|q| q.state != State::Failed && q.next_attempt <= t) {

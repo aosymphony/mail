@@ -51,7 +51,7 @@ enum Top {
         #[command(subcommand)]
         cmd: SetCmd,
     },
-    /// Show: delivery, queue, dns, status — the delivery, what waits, the records a sender domain needs, the daemon.
+    /// Show: delivery, queue, dns, dmarc-reports, status — the delivery, what waits, the records a sender domain needs, what receivers report of it, the daemon.
     Show {
         #[command(subcommand)]
         cmd: ShowCmd,
@@ -401,6 +401,27 @@ enum ShowCmd {
         #[arg(long, value_enum, value_name = "OUTPUT", default_value = "text")]
         output: Output,
     },
+    /// What receivers report of the mail that names a sender domain (DMARC aggregate reports): messages, passed, failed, put aside, refused, and the addresses whose mail failed.
+    ///
+    /// The relay receives no mail: save the reports from the mailbox the
+    /// DMARC record names (mail.dns.dmarc-rua) into a directory — XML, .gz,
+    /// .zip or whole messages (.eml). Read only. An address that fails is a
+    /// sender of yours without SPF and DKIM, or somebody else using your
+    /// name; look at it before the policy becomes stricter. One report there
+    /// twice counts once; a file that does not read is named. Exit 0; 3
+    /// nothing there reads as a report.
+    #[command(after_long_help = "Examples:\n  aoex mail show dmarc-reports --from /srv/dmarc\n  aoex mail show dmarc-reports --from /srv/dmarc --domain example.org --output json")]
+    DmarcReports {
+        /// The directory with the reports, or one file.
+        #[arg(long, value_name = "PATH", required = true)]
+        from: PathBuf,
+        /// Only this sender domain; empty = all.
+        #[arg(long, value_name = "DOMAIN", default_value = "")]
+        domain: String,
+        /// text for a person, json for a program, yaml.
+        #[arg(long, value_enum, value_name = "OUTPUT", default_value = "text")]
+        output: Output,
+    },
     /// The relay: is the daemon running (its health answer), where it listens, the delivery mode, the queue's numbers, the last delivery, where the DKIM key is, and which prerequisites of direct delivery are missing.
     ///
     /// Read only. The direct prerequisites: outbound-25 (the last stored
@@ -711,6 +732,7 @@ fn run(cli: Cli) -> Result<ExitCode, ops::Fail> {
         Top::Rotate { cmd: RotateCmd::Key { domain, algorithm, selector, switch_after, overlap, dry_run, output } } => rotate_key(&env, &domain, algorithm, &selector, switch_after, overlap, dry_run, output),
         Top::Show { cmd: ShowCmd::Delivery { output } } => show_delivery(&env, output),
         Top::Show { cmd: ShowCmd::Queue { state, output } } => show_queue(&env, state, output),
+        Top::Show { cmd: ShowCmd::DmarcReports { from, domain, output } } => show_dmarc_reports(&from, &domain, output),
         Top::Show { cmd: ShowCmd::Dns { domain, output } } => show_dns(&env, &domain, output),
         Top::Show { cmd: ShowCmd::Status { output } } => show_status(&env, output),
         Top::Test { cmd: TestCmd::Delivery { to, from, via, wait_for, probe_port_25, output } } => test_delivery(&env, &to, &from, via, wait_for, probe_port_25, output),

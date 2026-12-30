@@ -46,17 +46,31 @@ impl Reply {
 pub struct Failure {
     pub permanent: bool,
     pub why: String,
+    /// The whole message was given to the server and its answer never came: it may have taken it. No other server gets
+    /// it in this attempt, else the recipients could have it twice.
+    pub unsure: bool,
+    /// Nothing was tried: a rate or a pause holds the message until then (the relay's clock, seconds).
+    pub waits: Option<u64>,
 }
 
 impl Failure {
     pub fn temp(why: impl Into<String>) -> Failure {
-        Failure { permanent: false, why: why.into() }
+        Failure { permanent: false, why: why.into(), unsure: false, waits: None }
+    }
+    /// Not tried: held back until `at`.
+    pub fn wait(why: impl Into<String>, at: u64) -> Failure {
+        Failure { waits: Some(at), ..Failure::temp(why) }
     }
     pub fn perm(why: impl Into<String>) -> Failure {
-        Failure { permanent: true, why: why.into() }
+        Failure { permanent: true, ..Failure::temp(why) }
     }
     fn of(r: &Reply, what: &str) -> Failure {
-        Failure { permanent: r.code >= 500, why: format!("{what}: {}", r.text) }
+        Failure { permanent: r.code >= 500, ..Failure::temp(format!("{what}: {}", r.text)) }
+    }
+    /// The server refuses this relay, not the message (its greeting, EHLO, the login): whatever the code, another
+    /// server may take the message, and so may this one once the password or the block is put right.
+    fn of_host(r: &Reply, what: &str) -> Failure {
+        Failure::temp(format!("{what}: {}", r.text))
     }
 }
 
@@ -136,6 +150,15 @@ impl Conn {
                 return Ok((Reply { code, text: l }, lines));
             }
         }
+    }
+
+    /// How long the next answers may take.
+    fn patience(&self, t: Duration) {
+        let _ = match &self.s {
+            Stream::Plain(s) => s.set_read_timeout(Some(t)),
+            Stream::Tls(s) => s.sock.set_read_timeout(Some(t)),
+            Stream::Gone => Ok(()),
+        };
     }
 
     fn cmd(&mut self, line: &str) -> Result<(Reply, Vec<String>), Failure> {
@@ -268,7 +291,7 @@ pub fn send_ext(tcp: TcpStream, s: &Session<'_>, x: &Ext, from: &str, rcpts: &[S
     }
     let (greet, _) = c.reply()?;
     if greet.code != 220 {
-        return Err(Failure::of(&greet, "greeting"));
+        return Err(Failure::of_host(&greet, "greeting"));
     }
     let mut ext = ehlo(&mut c, s.helo)?;
     let offers = |ext: &[String], w: &str| ext.iter().any(|l| l.split_whitespace().next().is_some_and(|k| k.eq_ignore_ascii_case(w)));
@@ -306,24 +329,24 @@ pub fn send_ext(tcp: TcpStream, s: &Session<'_>, x: &Ext, from: &str, rcpts: &[S
             let line = Zeroizing::new(format!("AUTH PLAIN {}", b64(&raw)));
             let (r, _) = c.cmd(&line)?;
             if r.code != 235 {
-                return Err(Failure::of(&r, "the login"));
+                return Err(Failure::of_host(&r, "the login"));
             }
         } else if mechs.iter().any(|m| m == "LOGIN") {
             let (r, _) = c.cmd("AUTH LOGIN")?;
             if r.code != 334 {
-                return Err(Failure::of(&r, "the login"));
+                return Err(Failure::of_host(&r, "the login"));
             }
             let (r, _) = c.cmd(&b64(user.as_bytes()))?;
             if r.code != 334 {
-                return Err(Failure::of(&r, "the login"));
+                return Err(Failure::of_host(&r, "the login"));
             }
             let line = Zeroizing::new(b64(pw.as_bytes()));
             let (r, _) = c.cmd(&line)?;
             if r.code != 235 {
-                return Err(Failure::of(&r, "the login"));
+                return Err(Failure::of_host(&r, "the login"));
             }
         } else {
-            return Err(Failure::perm("the server offers neither AUTH PLAIN nor AUTH LOGIN"));
+            return Err(Failure::temp("the server offers neither AUTH PLAIN nor AUTH LOGIN"));
         }
     }
     let mut params = if offers(&ext, "SIZE") { format!(" SIZE={}", data.len()) } else { String::new() };
@@ -382,7 +405,10 @@ pub fn send_ext(tcp: TcpStream, s: &Session<'_>, x: &Ext, from: &str, rcpts: &[S
         return Err(Failure::of(&r, "DATA"));
     }
     c.write(&dot_stuff(data))?;
-    let (r, _) = c.reply()?;
+    // The final dot is out. Many servers scan the message before they answer: they get longer for this answer than for
+    // the others, and one that stays away leaves open whether they took it (RFC 5321 § 4.5.3.2.6, RFC 1047)
+    c.patience(s.timeout * 5);
+    let (r, _) = c.reply().map_err(|f| Failure { unsure: true, why: format!("the message was sent, its answer did not come: {}", f.why), ..f })?;
     if r.code != 250 {
         return Err(Failure::of(&r, "the message"));
     }
@@ -397,7 +423,7 @@ fn ehlo(c: &mut Conn, helo: &str) -> Result<Vec<String>, Failure> {
     }
     let (r, _) = c.cmd(&format!("HELO {helo}"))?;
     if r.code != 250 {
-        return Err(Failure::of(&r, "HELO"));
+        return Err(Failure::of_host(&r, "HELO"));
     }
     Ok(Vec::new())
 }

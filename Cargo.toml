@@ -45,6 +45,9 @@ time         = { version = "0.3", features = ["formatting", "macros"] }
 # DKIM (rsa-sha256), the message ids: the provider the TLS stack uses
 aws-lc-rs    = "1"
 base64       = "0.22"
+flate2       = "1"
+quick-xml    = "0.37"
+zip          = { version = "2", default-features = false, features = ["deflate"] }
 zeroize      = "1"
 rustls       = { version = "0.23.44", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12", "logging"] }
 webpki-roots = "0.26"
