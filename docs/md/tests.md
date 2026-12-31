@@ -16,19 +16,19 @@ The gate `check-command-tests` reads the same model; the rules are in [`command-
 | CLI scenarios | `specs/test/cli/scenarios.tab` | 8 cases in 8 scenario files |
 | CLI scenarios, tier single | `specs/test/cli/scenarios.tab` | 1 |
 | CLI scenarios, tier single-fake | `specs/test/cli/scenarios.tab` | 7 |
-| unit tests | `#[test]` in the crates' `src/` | 41 |
-| integration tests | `#[test]` in the crates' `tests/` | 18 |
+| unit tests | `#[test]` in the crates' `src/` | 45 |
+| integration tests | `#[test]` in the crates' `tests/` | 27 |
 
 ### Rust tests per crate
 
 | crate | unit | integration | ignored |
 |---|---|---|---|
 | `aoex-mail` | 4 | 0 | 0 |
-| `mail-core` | 37 | 18 | 0 |
+| `mail-core` | 41 | 27 | 0 |
 
 ## 2. The commands and their tests
 
-20 commands; 17 have every test kind their class requires.
+21 commands; 17 have every test kind their class requires.
 One row per command and test: the kind, the test, what it proves.
 A scenario with cases names them; `exit` in the check column means only the exit code is checked, `asserted` that the outcome is.
 `<family>:<scenario>` is a scenario of another family that calls the command.
@@ -103,6 +103,7 @@ A scenario with cases names them; `exit` in the check column means only the exit
 | `show delivery` | integration | `dkim-rotate-dsn` | asserted | mail set delivery --mode direct --dkim-domain example.net --dkim-selector ao1 --dkim-ed25519-selector ed1 (two signatures) |
 | `show delivery` | integration | `provider-smarthost` | asserted | mail set delivery --mode provider (a smarthost stand-in |
 | `show delivery` | integration | `routes-failover-metrics` | asserted | mail set delivery --mode provider (a dead smarthost) + create smarthost (the stand-in, dry run then for real) — test delivery fails over (audit failover) |
+| `show dmarc-reports` | — | — | — | not tested yet |
 | `show dns` | cli | `direct-dkim` | asserted | mail set delivery --mode direct with DKIM (dry run, then set |
 | `show dns` | cli | `dkim-rotate-dsn` | asserted | mail set delivery --mode direct --dkim-domain example.net --dkim-selector ao1 --dkim-ed25519-selector ed1 (two signatures) |
 | `show dns` | cli | `dns-through-dnsm` | asserted | mail show dns, apply dns (dnsm's dry run, then --dry-run false: aoex dnsm create record against the ClouDNS stand-in — dkim and dmarc added, spf differs and is left with MAIL1011W), show dns present |
@@ -164,7 +165,12 @@ A scenario with cases names them; `exit` in the check column means only the exit
 
 ## 3. Not tested yet
 
-Every command has every required kind.
+A required kind without a test, and the rule that requires it.
+
+| command | missing | required because |
+|---|---|---|
+| `show dmarc-reports` | cli | every command |
+| `show dmarc-reports` | unit | a spec command of a family with Rust crates |
 
 ## 4. Called, the result not checked
 
