@@ -6,6 +6,7 @@ name: show dmarc-reports
 kind: atomic
 group: execute
 after_loss: repeatable
+permission: read
 description: |-
   What receivers report of the mail that names a sender domain (DMARC aggregate reports): messages, passed, failed, put aside, refused, and the addresses whose mail failed
 runner: shell
