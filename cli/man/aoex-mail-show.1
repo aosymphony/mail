@@ -2,11 +2,11 @@
 .el .ds Aq '
 .TH aoex-mail-show 1  "aoex-mail-show " 
 .SH NAME
-aoex\-mail\-show \- Show: delivery, queue, dns, status — the delivery, what waits, the records a sender domain needs, the daemon
+aoex\-mail\-show \- Show: delivery, queue, dns, dmarc\-reports, status — the delivery, what waits, the records a sender domain needs, what receivers report of it, the daemon
 .SH SYNOPSIS
 \fBaoex\-mail\-show\fR [\fB\-h\fR|\fB\-\-help\fR] <\fIsubcommands\fR>
 .SH DESCRIPTION
-Show: delivery, queue, dns, status — the delivery, what waits, the records a sender domain needs, the daemon
+Show: delivery, queue, dns, dmarc\-reports, status — the delivery, what waits, the records a sender domain needs, what receivers report of it, the daemon
 .SH OPTIONS
 .TP
 \fB\-h\fR, \fB\-\-help\fR
@@ -21,6 +21,9 @@ The messages in the queue: id, state, age, attempts, the next attempt, the recip
 .TP
 aoex\-mail\-show\-dns(1)
 The DNS records a sender domain needs for the delivery — DKIM, SPF, DMARC (and what dnsm cannot write) — and whether the domain publishes them
+.TP
+aoex\-mail\-show\-dmarc\-reports(1)
+What receivers report of the mail that names a sender domain (DMARC aggregate reports): messages, passed, failed, put aside, refused, and the addresses whose mail failed
 .TP
 aoex\-mail\-show\-status(1)
 The relay: is the daemon running (its health answer), where it listens, the delivery mode, the queue\*(Aqs numbers, the last delivery, where the DKIM key is, and which prerequisites of direct delivery are missing
