@@ -13,8 +13,8 @@ The gate `check-command-tests` reads the same model; the rules are in [`command-
 
 | suite | where | tests |
 |---|---|---|
-| CLI scenarios | `specs/test/cli/scenarios.tab` | 8 cases in 8 scenario files |
-| CLI scenarios, tier single | `specs/test/cli/scenarios.tab` | 1 |
+| CLI scenarios | `specs/test/cli/scenarios.tab` | 9 cases in 9 scenario files |
+| CLI scenarios, tier single | `specs/test/cli/scenarios.tab` | 2 |
 | CLI scenarios, tier single-fake | `specs/test/cli/scenarios.tab` | 7 |
 | unit tests | `#[test]` in the crates' `src/` | 45 |
 | integration tests | `#[test]` in the crates' `tests/` | 27 |
@@ -103,7 +103,7 @@ A scenario with cases names them; `exit` in the check column means only the exit
 | `show delivery` | integration | `dkim-rotate-dsn` | asserted | mail set delivery --mode direct --dkim-domain example.net --dkim-selector ao1 --dkim-ed25519-selector ed1 (two signatures) |
 | `show delivery` | integration | `provider-smarthost` | asserted | mail set delivery --mode provider (a smarthost stand-in |
 | `show delivery` | integration | `routes-failover-metrics` | asserted | mail set delivery --mode provider (a dead smarthost) + create smarthost (the stand-in, dry run then for real) — test delivery fails over (audit failover) |
-| `show dmarc-reports` | — | — | — | not tested yet |
+| `show dmarc-reports` | cli | `dmarc-reports` | asserted | mail show dmarc-reports adds up aggregate reports saved as XML, gzip, zip and message, counts a report once, names what does not read, shows one domain or one file, and ends with 3 when nothing is a report. |
 | `show dns` | cli | `direct-dkim` | asserted | mail set delivery --mode direct with DKIM (dry run, then set |
 | `show dns` | cli | `dkim-rotate-dsn` | asserted | mail set delivery --mode direct --dkim-domain example.net --dkim-selector ao1 --dkim-ed25519-selector ed1 (two signatures) |
 | `show dns` | cli | `dns-through-dnsm` | asserted | mail show dns, apply dns (dnsm's dry run, then --dry-run false: aoex dnsm create record against the ClouDNS stand-in — dkim and dmarc added, spf differs and is left with MAIL1011W), show dns present |
@@ -169,7 +169,6 @@ A required kind without a test, and the rule that requires it.
 
 | command | missing | required because |
 |---|---|---|
-| `show dmarc-reports` | cli | every command |
 | `show dmarc-reports` | unit | a spec command of a family with Rust crates |
 
 ## 4. Called, the result not checked
