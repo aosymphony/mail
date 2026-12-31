@@ -1,0 +1,81 @@
+# AO workflow — scenario: dmarc-reports
+#
+# WHAT RECEIVERS REPORT OF A SENDER DOMAIN, read from a directory as the
+# mailbox gives it: one report as XML, the same one again as .gz (counts
+# once), a second one as .zip, a third, of another domain, attached to a
+# whole message (.eml), and two files that are none (named, with the
+# reason, and they hide no other). The figures are added up per domain, the
+# newest report's policy stands, the addresses that failed come most first.
+# One domain alone and one file alone; nothing there reads as a report, a
+# directory that is not there: exit 3. The files are left as they were.
+name: dmarc-reports
+description: |-
+  Scenario: mail show dmarc-reports adds up aggregate reports saved as XML, gzip, zip and message, counts a report once, names what does not read, shows one domain or one file, and ends with 3 when nothing is a report.
+runner: shell
+variables:
+  WORK: ''   # the scratch for the reports and captures. Required.
+sandbox:
+  env:
+    WORK: $CASE_TMP/work
+    AO_HOME: $CASE_TMP/appl
+    AO_DATA: $CASE_TMP/data
+    HOME: $CASE_TMP/user
+    AO_SESSION_FILE: $CASE_TMP/no-session
+  dirs: ['$WORK', '$HOME']
+tier: single
+audience: quick
+kinds: [cli]
+tasks:
+- name: a-mailbox-saved-to-a-directory
+  command: |-
+    set -e; mkdir -p "${WORK}/box" "${WORK}/empty"
+    python3 -c '
+    import base64, gzip, sys, zipfile
+    box = sys.argv[1]
+    def rep(rid, domain, policy, begin, end, rows):
+        r = "".join("<record><row><source_ip>%s</source_ip><count>%d</count><policy_evaluated><disposition>%s</disposition><dkim>%s</dkim><spf>%s</spf></policy_evaluated></row><identifiers><header_from>%s</header_from></identifiers></record>" % (*x, domain) for x in rows)
+        return ("<?xml version=\"1.0\"?><feedback><report_metadata><org_name>receiver.example</org_name><report_id>%s</report_id><date_range><begin>%d</begin><end>%d</end></date_range></report_metadata><policy_published><domain>%s</domain><p>%s</p></policy_published>%s</feedback>" % (rid, begin, end, domain, policy, r)).encode()
+    one = rep("r1", "Shop.example", "none", 1000, 2000, [("192.0.2.1", 40, "none", "pass", "fail"), ("198.51.100.7", 3, "none", "fail", "fail")])
+    two = rep("r2", "shop.example", "quarantine", 2000, 3000, [("192.0.2.1", 10, "none", "fail", "pass"), ("198.51.100.7", 1, "quarantine", "fail", "fail"), ("203.0.113.9", 6, "reject", "fail", "fail")])
+    three = rep("r3", "news.example", "reject", 1000, 2000, [("192.0.2.1", 5, "none", "pass", "pass")])
+    open(box + "/1.xml", "wb").write(one)
+    open(box + "/1-again.xml.gz", "wb").write(gzip.compress(one))
+    with zipfile.ZipFile(box + "/2.zip", "w") as z: z.writestr("2.xml", two)
+    b = base64.encodebytes(gzip.compress(three)).decode()
+    open(box + "/3.eml", "w").write("From: r@receiver.example\nContent-Type: multipart/mixed; boundary=\"b\"\n\n--b\nContent-Type: text/plain\n\nhello\n--b\nContent-Type: application/gzip\nContent-Transfer-Encoding: base64\n\n" + b + "--b--\n")
+    open(box + "/broken.xml", "wb").write(one[:300])
+    open(box + "/notes.txt", "w").write("nothing here")
+    ' "${WORK}/box"
+    (cd "${WORK}/box" && sha256sum *) > "${WORK}/before"
+- name: added-up-per-domain
+  depends_on: [a-mailbox-saved-to-a-directory]
+  command: |-
+    set -e
+    aoex mail show dmarc-reports --from "${WORK}/box" --output json > "${WORK}/all.json" 2> "${WORK}/all.err"
+    python3 -c '
+    import json, sys
+    d = json.load(open(sys.argv[1])); n, s = d["domains"]
+    assert (n["domain"], n["policy"], n["reports"], n["messages"], n["passed"], n["failed"], n["failing"]) == ("news.example", "reject", 1, 5, 5, 0, []), n
+    assert (s["domain"], s["policy"], s["reports"], s["messages"], s["passed"], s["failed"], s["quarantined"], s["rejected"], s["from"], s["to"]) == ("shop.example", "quarantine", 2, 60, 50, 10, 1, 6, 1000, 3000), s
+    assert s["failing"] == [{"source": "203.0.113.9", "messages": 6}, {"source": "198.51.100.7", "messages": 4}] and s["receivers"] == ["receiver.example"], s
+    assert sorted(u["file"].rsplit("/", 1)[1] for u in d["unread"]) == ["broken.xml", "notes.txt"], d["unread"]
+    ' "${WORK}/all.json"
+    grep -q 'MAIL1026W .*broken.xml is left out: no DMARC report' "${WORK}/all.err"; grep -q 'MAIL1026W .*notes.txt is left out' "${WORK}/all.err"
+- name: one-domain-and-one-file
+  depends_on: [added-up-per-domain]
+  command: |-
+    set -e
+    aoex mail show dmarc-reports --from "${WORK}/box" --domain SHOP.example. > "${WORK}/shop.txt" 2> /dev/null; cat "${WORK}/shop.txt"
+    grep -Eq '^shop.example +quarantine +2 +60 +50 +10 +1 +6$' "${WORK}/shop.txt"; grep -q '^  failed from 203.0.113.9: 6$' "${WORK}/shop.txt"
+    if grep -q news.example "${WORK}/shop.txt"; then echo "another domain is shown"; exit 1; fi
+    aoex mail show dmarc-reports --from "${WORK}/box" --domain other.example > "${WORK}/other.txt" 2> /dev/null; grep -qx 'no report names other.example' "${WORK}/other.txt"
+    aoex mail show dmarc-reports --from "${WORK}/box/2.zip" > "${WORK}/file.txt" 2> "${WORK}/file.err"; grep -Eq '^shop.example +quarantine +1 +17 +10 +7 +1 +6$' "${WORK}/file.txt"; test ! -s "${WORK}/file.err"
+    (cd "${WORK}/box" && sha256sum *) | cmp - "${WORK}/before"
+- name: nothing-there-is-a-report
+  depends_on: [one-domain-and-one-file]
+  command: |-
+    set -e
+    for f in "${WORK}/empty" "${WORK}/box/notes.txt" "${WORK}/nowhere"; do
+      rc=0; aoex mail show dmarc-reports --from "$f" > "${WORK}/no.txt" 2> "${WORK}/no.err" || rc=$?; cat "${WORK}/no.err"
+      test "$rc" = 3; grep -q 'MAIL1025E no DMARC report can be read' "${WORK}/no.err"; test ! -s "${WORK}/no.txt"
+    done
