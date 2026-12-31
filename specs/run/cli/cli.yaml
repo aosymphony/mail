@@ -1059,6 +1059,7 @@ commands:
           becomes stricter. One report there twice counts once; a file
           that does not read is named. Exit 0; 3 nothing there reads as a
           report.
+        permission: read
         parameters:
           from:
             help: |-
