@@ -37,7 +37,7 @@ commands:
     call: 'aoex mail create smarthost --output json'
     shows: '`--output json`'
     proof: parsed
-  - title: 'The profile: mailersend (its host, port 587'
+  - title: 'With the profile: mailersend (its host, port 587'
     call: 'aoex mail create smarthost --provider smtp'
     shows: '`--provider`'
     proof: parsed
@@ -46,12 +46,13 @@ commands:
     call: 'aoex mail delete message --id ../../etc'
     shows: 'the shortest call'
     result: 'Exit 0; 3 no such message'
-    proof: parsed
+    proof: run
+    scenario: queue-retry-drop
   - title: 'Make the change'
-    call: 'aoex mail delete message --id 20261208140102-1a2b3c4d --dry-run false'
+    call: 'aoex mail delete message --id ../../etc --dry-run false'
     shows: '`--dry-run false`'
-    proof: parsed
-    from: 'README.md'
+    proof: run
+    scenario: queue-retry-drop
   delete route:
   - title: 'A recipient domain''s route taken away'
     call: 'aoex mail delete route --domain example.net'
@@ -103,7 +104,7 @@ commands:
     proof: parsed
   - title: 'Refused: has no DKIM signer'
     call: 'aoex mail rotate key --domain example.org --selector x1'
-    shows: 'a call the command does not accept'
+    shows: 'a call that fails'
     result: 'The text `has no DKIM signer`'
     proof: run
     scenario: dkim-rotate-dsn
@@ -133,7 +134,7 @@ commands:
     shows: '`--output json`'
     proof: run
     scenario: direct-dkim
-  - title: 'For mode `provider`: through a smarthost; The provider''s profile'
+  - title: 'For mode `provider`: through a smarthost; with the provider''s profile'
     call: 'aoex mail set delivery --mode provider --provider mailersend --smtp-user MS_test@example.net --password-ref ''safe://bao/kv/ao/mail/mailersend#password'' --dry-run true --output json'
     shows: '`--mode provider`, `--provider`, `--smtp-user`, `--password-ref`'
     result: 'The text `the DKIM key would be kept in safe at safe://bao/kv/ao/mail/dkim/example.net/ao1#private_key`'
@@ -144,9 +145,9 @@ commands:
     shows: '`--host`, `--port`, `--starttls false`'
     proof: run
     scenario: provider-smarthost
-  - title: 'A call that is refused'
+  - title: 'A call that ends with an error'
     call: 'aoex mail set delivery --mode direct --host smtp.example.org'
-    shows: 'a call the command does not accept'
+    shows: 'a call that fails'
     result: 'The text `are provider mode''s`'
     proof: run
     scenario: direct-dkim
@@ -172,9 +173,9 @@ commands:
     call: 'aoex mail set route --domain example.com --mode direct --output json'
     shows: '`--output json`'
     proof: parsed
-  - title: 'A call that is refused'
+  - title: 'A call that ends with an error'
     call: 'aoex mail set route --domain example.net --mode direct --host smtp.example.org'
-    shows: 'a call the command does not accept'
+    shows: 'a call that fails'
     result: 'The text `a provider route''s`'
     proof: run
     scenario: routes-failover-metrics
@@ -274,7 +275,7 @@ commands:
     result: 'The text `is delivered`'
     proof: run
     scenario: provider-smarthost
-  - title: 'It is submitted to the running relay''s listener like any sender''s mail and the relay''s outcome waited for'
+  - title: 'Set the via; --via relay: seconds to wait for the relay''s outcome'
     call: 'aoex mail test delivery --to ops@example.net --via relay --wait-for 20'
     shows: '`--via relay`, `--wait-for`'
     result: 'The text `is delivered`'

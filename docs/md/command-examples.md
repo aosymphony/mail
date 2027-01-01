@@ -209,7 +209,7 @@ aoex mail test delivery --to ops@example.org
 
 Result: The text `is delivered`. Tested in [`provider-smarthost`](../../specs/test/cli/wf/provider-smarthost.yaml).
 
-**It is submitted to the running relay's listener like any sender's mail and the relay's outcome waited for**
+**Set the via; --via relay: seconds to wait for the relay's outcome**
 
 ```sh
 aoex mail test delivery --to ops@example.net --via relay --wait-for 20
@@ -283,15 +283,15 @@ Result: Exit 3 when it cannot start (an address taken, the delivery file broken,
 aoex mail delete message --id ../../etc
 ```
 
-Result: Exit 0; 3 no such message. Checked against the command's parameters.
+Result: Exit 0; 3 no such message. Tested in [`queue-retry-drop`](../../specs/test/cli/wf/queue-retry-drop.yaml).
 
 **Make the change**
 
 ```sh
-aoex mail delete message --id 20261208140102-1a2b3c4d --dry-run false
+aoex mail delete message --id ../../etc --dry-run false
 ```
 
-Shows: `--dry-run false`. Checked against the command's parameters.
+Shows: `--dry-run false`. Tested in [`queue-retry-drop`](../../specs/test/cli/wf/queue-retry-drop.yaml).
 
 ### mail delete route
 
@@ -337,7 +337,7 @@ aoex mail create smarthost --output json
 
 Shows: `--output json`. Checked against the command's parameters.
 
-**The profile: mailersend (its host, port 587**
+**With the profile: mailersend (its host, port 587**
 
 ```sh
 aoex mail create smarthost --provider smtp
@@ -391,7 +391,7 @@ aoex mail set delivery --mode direct --dkim-domain example.net --dkim-selector a
 
 Shows: `--output json`. Tested in [`direct-dkim`](../../specs/test/cli/wf/direct-dkim.yaml).
 
-**For mode `provider`: through a smarthost; The provider's profile**
+**For mode `provider`: through a smarthost; with the provider's profile**
 
 ```sh
 aoex mail set delivery \
@@ -418,13 +418,13 @@ aoex mail set delivery \
 
 Shows: `--host`, `--port`, `--starttls false`. Tested in [`provider-smarthost`](../../specs/test/cli/wf/provider-smarthost.yaml).
 
-**A call that is refused**
+**A call that ends with an error**
 
 ```sh
 aoex mail set delivery --mode direct --host smtp.example.org
 ```
 
-Shows: a call the command does not accept. Result: The text `are provider mode's`. Tested in [`direct-dkim`](../../specs/test/cli/wf/direct-dkim.yaml).
+Shows: a call that fails. Result: The text `are provider mode's`. Tested in [`direct-dkim`](../../specs/test/cli/wf/direct-dkim.yaml).
 
 ### mail rotate key
 
@@ -458,7 +458,7 @@ Shows: `--algorithm ed25519`. Checked against the command's parameters.
 aoex mail rotate key --domain example.org --selector x1
 ```
 
-Shows: a call the command does not accept. Result: The text `has no DKIM signer`. Tested in [`dkim-rotate-dsn`](../../specs/test/cli/wf/dkim-rotate-dsn.yaml).
+Shows: a call that fails. Result: The text `has no DKIM signer`. Tested in [`dkim-rotate-dsn`](../../specs/test/cli/wf/dkim-rotate-dsn.yaml).
 
 ### mail set route
 
@@ -494,13 +494,13 @@ aoex mail set route --domain example.com --mode direct --output json
 
 Shows: `--output json`. Checked against the command's parameters.
 
-**A call that is refused**
+**A call that ends with an error**
 
 ```sh
 aoex mail set route --domain example.net --mode direct --host smtp.example.org
 ```
 
-Shows: a call the command does not accept. Result: The text `a provider route's`. Tested in [`routes-failover-metrics`](../../specs/test/cli/wf/routes-failover-metrics.yaml).
+Shows: a call that fails. Result: The text `a provider route's`. Tested in [`routes-failover-metrics`](../../specs/test/cli/wf/routes-failover-metrics.yaml).
 
 ## Without an example
 
