@@ -36,132 +36,132 @@ A scenario with cases names them; `exit` in the check column means only the exit
 
 | command | kind | test | check | what it proves |
 |---|---|---|---|---|
-| `apply dns` | cli | `dns-through-dnsm` | asserted | mail show dns, apply dns (dnsm's dry run, then --dry-run false: aoex dnsm create record against the ClouDNS stand-in — dkim and dmarc added, spf differs and is left with MAIL1011W), show dns present |
-| `apply dns` | unit | `dns-through-dnsm` | asserted | mail show dns, apply dns (dnsm's dry run, then --dry-run false: aoex dnsm create record against the ClouDNS stand-in — dkim and dmarc added, spf differs and is left with MAIL1011W), show dns present |
-| `apply dns` | integration | `dns-through-dnsm` | asserted | mail show dns, apply dns (dnsm's dry run, then --dry-run false: aoex dnsm create record against the ClouDNS stand-in — dkim and dmarc added, spf differs and is left with MAIL1011W), show dns present |
-| `create smarthost` | cli | `routes-failover-metrics` | asserted | mail set delivery --mode provider (a dead smarthost) + create smarthost (the stand-in, dry run then for real) — test delivery fails over (audit failover) |
-| `create smarthost` | unit | `routes-failover-metrics` | asserted | mail set delivery --mode provider (a dead smarthost) + create smarthost (the stand-in, dry run then for real) — test delivery fails over (audit failover) |
-| `create smarthost` | integration | `routes-failover-metrics` | asserted | mail set delivery --mode provider (a dead smarthost) + create smarthost (the stand-in, dry run then for real) — test delivery fails over (audit failover) |
-| `delete message` | cli | `queue-retry-drop` | asserted | mail test delivery deferred (451) and failed (550, null MX) — exit 1 with MAIL1007E |
+| `apply dns` | cli | `dns-through-dnsm` | asserted | mail show dns, apply dns (dnsm's dry run, then --dry-run false: aoex dnsm create record against the ClouDNS stand-in — dkim and dmarc added, spf differs and is left with MAIL1011W), show dns present ([example](command-examples.md#mail-apply-dns)) |
+| `apply dns` | unit | `dns-through-dnsm` | asserted | mail show dns, apply dns (dnsm's dry run, then --dry-run false: aoex dnsm create record against the ClouDNS stand-in — dkim and dmarc added, spf differs and is left with MAIL1011W), show dns present ([example](command-examples.md#mail-apply-dns)) |
+| `apply dns` | integration | `dns-through-dnsm` | asserted | mail show dns, apply dns (dnsm's dry run, then --dry-run false: aoex dnsm create record against the ClouDNS stand-in — dkim and dmarc added, spf differs and is left with MAIL1011W), show dns present ([example](command-examples.md#mail-apply-dns)) |
+| `create smarthost` | cli | `routes-failover-metrics` | asserted | mail set delivery --mode provider (a dead smarthost) + create smarthost (the stand-in, dry run then for real) — test delivery fails over (audit failover) ([example](command-examples.md#mail-create-smarthost)) |
+| `create smarthost` | unit | `routes-failover-metrics` | asserted | mail set delivery --mode provider (a dead smarthost) + create smarthost (the stand-in, dry run then for real) — test delivery fails over (audit failover) ([example](command-examples.md#mail-create-smarthost)) |
+| `create smarthost` | integration | `routes-failover-metrics` | asserted | mail set delivery --mode provider (a dead smarthost) + create smarthost (the stand-in, dry run then for real) — test delivery fails over (audit failover) ([example](command-examples.md#mail-create-smarthost)) |
+| `delete message` | cli | `queue-retry-drop` | asserted | mail test delivery deferred (451) and failed (550, null MX) — exit 1 with MAIL1007E ([example](command-examples.md#mail-delete-message)) |
 | `delete message` | cli | `the-old-names-are-aliases` | asserted | every renamed command of mail still answers its old name — the call runs as the new command after one line on stderr that names it |
-| `delete message` | unit | `queue-retry-drop` | asserted | mail test delivery deferred (451) and failed (550, null MX) — exit 1 with MAIL1007E |
-| `delete message` | integration | `queue-retry-drop` | asserted | mail test delivery deferred (451) and failed (550, null MX) — exit 1 with MAIL1007E |
+| `delete message` | unit | `queue-retry-drop` | asserted | mail test delivery deferred (451) and failed (550, null MX) — exit 1 with MAIL1007E ([example](command-examples.md#mail-delete-message)) |
+| `delete message` | integration | `queue-retry-drop` | asserted | mail test delivery deferred (451) and failed (550, null MX) — exit 1 with MAIL1007E ([example](command-examples.md#mail-delete-message)) |
 | `delete policy` | — | — | — | excluded by the test plan |
-| `delete route` | cli | `routes-failover-metrics` | asserted | mail set delivery --mode provider (a dead smarthost) + create smarthost (the stand-in, dry run then for real) — test delivery fails over (audit failover) |
-| `delete route` | unit | `routes-failover-metrics` | asserted | mail set delivery --mode provider (a dead smarthost) + create smarthost (the stand-in, dry run then for real) — test delivery fails over (audit failover) |
-| `delete route` | integration | `routes-failover-metrics` | asserted | mail set delivery --mode provider (a dead smarthost) + create smarthost (the stand-in, dry run then for real) — test delivery fails over (audit failover) |
-| `delete smarthost` | cli | `routes-failover-metrics` | asserted | mail set delivery --mode provider (a dead smarthost) + create smarthost (the stand-in, dry run then for real) — test delivery fails over (audit failover) |
-| `delete smarthost` | unit | `routes-failover-metrics` | asserted | mail set delivery --mode provider (a dead smarthost) + create smarthost (the stand-in, dry run then for real) — test delivery fails over (audit failover) |
-| `delete smarthost` | integration | `routes-failover-metrics` | asserted | mail set delivery --mode provider (a dead smarthost) + create smarthost (the stand-in, dry run then for real) — test delivery fails over (audit failover) |
+| `delete route` | cli | `routes-failover-metrics` | asserted | mail set delivery --mode provider (a dead smarthost) + create smarthost (the stand-in, dry run then for real) — test delivery fails over (audit failover) ([example](command-examples.md#mail-delete-route)) |
+| `delete route` | unit | `routes-failover-metrics` | asserted | mail set delivery --mode provider (a dead smarthost) + create smarthost (the stand-in, dry run then for real) — test delivery fails over (audit failover) ([example](command-examples.md#mail-delete-route)) |
+| `delete route` | integration | `routes-failover-metrics` | asserted | mail set delivery --mode provider (a dead smarthost) + create smarthost (the stand-in, dry run then for real) — test delivery fails over (audit failover) ([example](command-examples.md#mail-delete-route)) |
+| `delete smarthost` | cli | `routes-failover-metrics` | asserted | mail set delivery --mode provider (a dead smarthost) + create smarthost (the stand-in, dry run then for real) — test delivery fails over (audit failover) ([example](command-examples.md#mail-delete-smarthost)) |
+| `delete smarthost` | unit | `routes-failover-metrics` | asserted | mail set delivery --mode provider (a dead smarthost) + create smarthost (the stand-in, dry run then for real) — test delivery fails over (audit failover) ([example](command-examples.md#mail-delete-smarthost)) |
+| `delete smarthost` | integration | `routes-failover-metrics` | asserted | mail set delivery --mode provider (a dead smarthost) + create smarthost (the stand-in, dry run then for real) — test delivery fails over (audit failover) ([example](command-examples.md#mail-delete-smarthost)) |
 | `get policy` | unit | `aoex-mail` `a_renamed_commands_old_name_runs_as_the_new_one` | test | a renamed commands old name runs as the new one |
-| `rerun message` | cli | `queue-retry-drop` | asserted | mail test delivery deferred (451) and failed (550, null MX) — exit 1 with MAIL1007E |
+| `rerun message` | cli | `queue-retry-drop` | asserted | mail test delivery deferred (451) and failed (550, null MX) — exit 1 with MAIL1007E ([example](command-examples.md#mail-rerun-message)) |
 | `rerun message` | cli | `the-old-names-are-aliases` | asserted | every renamed command of mail still answers its old name — the call runs as the new command after one line on stderr that names it |
-| `rerun message` | unit | `queue-retry-drop` | asserted | mail test delivery deferred (451) and failed (550, null MX) — exit 1 with MAIL1007E |
-| `rerun message` | integration | `queue-retry-drop` | asserted | mail test delivery deferred (451) and failed (550, null MX) — exit 1 with MAIL1007E |
-| `rotate key` | cli | `dkim-rotate-dsn` | asserted | mail set delivery --mode direct --dkim-domain example.net --dkim-selector ao1 --dkim-ed25519-selector ed1 (two signatures) |
-| `rotate key` | unit | `dkim-rotate-dsn` | asserted | mail set delivery --mode direct --dkim-domain example.net --dkim-selector ao1 --dkim-ed25519-selector ed1 (two signatures) |
-| `rotate key` | integration | `dkim-rotate-dsn` | asserted | mail set delivery --mode direct --dkim-domain example.net --dkim-selector ao1 --dkim-ed25519-selector ed1 (two signatures) |
-| `serve` | cli | `relay-health-contract` | asserted | mail serve — /health/live, /health/ready, /health in application/health+json (pass |
-| `serve` | unit | `relay-health-contract` | asserted | mail serve — /health/live, /health/ready, /health in application/health+json (pass |
-| `serve` | integration | `relay-health-contract` | asserted | mail serve — /health/live, /health/ready, /health in application/health+json (pass |
-| `serve` | stress | `relay-health-contract` | asserted | mail serve — /health/live, /health/ready, /health in application/health+json (pass |
-| `set delivery` | cli | `direct-dkim` | asserted | mail set delivery --mode direct with DKIM (dry run, then set |
+| `rerun message` | unit | `queue-retry-drop` | asserted | mail test delivery deferred (451) and failed (550, null MX) — exit 1 with MAIL1007E ([example](command-examples.md#mail-rerun-message)) |
+| `rerun message` | integration | `queue-retry-drop` | asserted | mail test delivery deferred (451) and failed (550, null MX) — exit 1 with MAIL1007E ([example](command-examples.md#mail-rerun-message)) |
+| `rotate key` | cli | `dkim-rotate-dsn` | asserted | mail set delivery --mode direct --dkim-domain example.net --dkim-selector ao1 --dkim-ed25519-selector ed1 (two signatures) ([example](command-examples.md#mail-rotate-key)) |
+| `rotate key` | unit | `dkim-rotate-dsn` | asserted | mail set delivery --mode direct --dkim-domain example.net --dkim-selector ao1 --dkim-ed25519-selector ed1 (two signatures) ([example](command-examples.md#mail-rotate-key)) |
+| `rotate key` | integration | `dkim-rotate-dsn` | asserted | mail set delivery --mode direct --dkim-domain example.net --dkim-selector ao1 --dkim-ed25519-selector ed1 (two signatures) ([example](command-examples.md#mail-rotate-key)) |
+| `serve` | cli | `relay-health-contract` | asserted | mail serve — /health/live, /health/ready, /health in application/health+json (pass ([example](command-examples.md#mail-serve)) |
+| `serve` | unit | `relay-health-contract` | asserted | mail serve — /health/live, /health/ready, /health in application/health+json (pass ([example](command-examples.md#mail-serve)) |
+| `serve` | integration | `relay-health-contract` | asserted | mail serve — /health/live, /health/ready, /health in application/health+json (pass ([example](command-examples.md#mail-serve)) |
+| `serve` | stress | `relay-health-contract` | asserted | mail serve — /health/live, /health/ready, /health in application/health+json (pass ([example](command-examples.md#mail-serve)) |
+| `set delivery` | cli | `direct-dkim` | asserted | mail set delivery --mode direct with DKIM (dry run, then set ([example](command-examples.md#mail-set-delivery)) |
 | `set delivery` | cli | `dkim-rotate-dsn` | exit | mail set delivery --mode direct --dkim-domain example.net --dkim-selector ao1 --dkim-ed25519-selector ed1 (two signatures) |
 | `set delivery` | cli | `dns-through-dnsm` | exit | mail show dns, apply dns (dnsm's dry run, then --dry-run false: aoex dnsm create record against the ClouDNS stand-in — dkim and dmarc added, spf differs and is left with MAIL1011W), show dns present |
-| `set delivery` | cli | `provider-smarthost` | asserted | mail set delivery --mode provider (a smarthost stand-in |
+| `set delivery` | cli | `provider-smarthost` | asserted | mail set delivery --mode provider (a smarthost stand-in ([example](command-examples.md#mail-set-delivery)) |
 | `set delivery` | cli | `queue-retry-drop` | exit | mail test delivery deferred (451) and failed (550, null MX) — exit 1 with MAIL1007E |
 | `set delivery` | cli | `relay-health-contract` | exit | mail serve — /health/live, /health/ready, /health in application/health+json (pass |
 | `set delivery` | cli | `routes-failover-metrics` | exit | mail set delivery --mode provider (a dead smarthost) + create smarthost (the stand-in, dry run then for real) — test delivery fails over (audit failover) |
-| `set delivery` | unit | `direct-dkim` | asserted | mail set delivery --mode direct with DKIM (dry run, then set |
+| `set delivery` | unit | `direct-dkim` | asserted | mail set delivery --mode direct with DKIM (dry run, then set ([example](command-examples.md#mail-set-delivery)) |
 | `set delivery` | unit | `dkim-rotate-dsn` | exit | mail set delivery --mode direct --dkim-domain example.net --dkim-selector ao1 --dkim-ed25519-selector ed1 (two signatures) |
 | `set delivery` | unit | `dns-through-dnsm` | exit | mail show dns, apply dns (dnsm's dry run, then --dry-run false: aoex dnsm create record against the ClouDNS stand-in — dkim and dmarc added, spf differs and is left with MAIL1011W), show dns present |
-| `set delivery` | unit | `provider-smarthost` | asserted | mail set delivery --mode provider (a smarthost stand-in |
+| `set delivery` | unit | `provider-smarthost` | asserted | mail set delivery --mode provider (a smarthost stand-in ([example](command-examples.md#mail-set-delivery)) |
 | `set delivery` | unit | `queue-retry-drop` | exit | mail test delivery deferred (451) and failed (550, null MX) — exit 1 with MAIL1007E |
 | `set delivery` | unit | `relay-health-contract` | exit | mail serve — /health/live, /health/ready, /health in application/health+json (pass |
 | `set delivery` | unit | `routes-failover-metrics` | exit | mail set delivery --mode provider (a dead smarthost) + create smarthost (the stand-in, dry run then for real) — test delivery fails over (audit failover) |
-| `set delivery` | integration | `direct-dkim` | asserted | mail set delivery --mode direct with DKIM (dry run, then set |
+| `set delivery` | integration | `direct-dkim` | asserted | mail set delivery --mode direct with DKIM (dry run, then set ([example](command-examples.md#mail-set-delivery)) |
 | `set delivery` | integration | `dkim-rotate-dsn` | exit | mail set delivery --mode direct --dkim-domain example.net --dkim-selector ao1 --dkim-ed25519-selector ed1 (two signatures) |
 | `set delivery` | integration | `dns-through-dnsm` | exit | mail show dns, apply dns (dnsm's dry run, then --dry-run false: aoex dnsm create record against the ClouDNS stand-in — dkim and dmarc added, spf differs and is left with MAIL1011W), show dns present |
-| `set delivery` | integration | `provider-smarthost` | asserted | mail set delivery --mode provider (a smarthost stand-in |
+| `set delivery` | integration | `provider-smarthost` | asserted | mail set delivery --mode provider (a smarthost stand-in ([example](command-examples.md#mail-set-delivery)) |
 | `set delivery` | integration | `queue-retry-drop` | exit | mail test delivery deferred (451) and failed (550, null MX) — exit 1 with MAIL1007E |
 | `set delivery` | integration | `relay-health-contract` | exit | mail serve — /health/live, /health/ready, /health in application/health+json (pass |
 | `set delivery` | integration | `routes-failover-metrics` | exit | mail set delivery --mode provider (a dead smarthost) + create smarthost (the stand-in, dry run then for real) — test delivery fails over (audit failover) |
 | `set delivery` | stress | `relay-health-contract` | exit | mail serve — /health/live, /health/ready, /health in application/health+json (pass |
 | `set policy` | — | — | — | excluded by the test plan |
-| `set route` | cli | `routes-failover-metrics` | asserted | mail set delivery --mode provider (a dead smarthost) + create smarthost (the stand-in, dry run then for real) — test delivery fails over (audit failover) |
-| `set route` | unit | `routes-failover-metrics` | asserted | mail set delivery --mode provider (a dead smarthost) + create smarthost (the stand-in, dry run then for real) — test delivery fails over (audit failover) |
-| `set route` | integration | `routes-failover-metrics` | asserted | mail set delivery --mode provider (a dead smarthost) + create smarthost (the stand-in, dry run then for real) — test delivery fails over (audit failover) |
-| `show delivery` | cli | `direct-dkim` | asserted | mail set delivery --mode direct with DKIM (dry run, then set |
-| `show delivery` | cli | `dkim-rotate-dsn` | asserted | mail set delivery --mode direct --dkim-domain example.net --dkim-selector ao1 --dkim-ed25519-selector ed1 (two signatures) |
+| `set route` | cli | `routes-failover-metrics` | asserted | mail set delivery --mode provider (a dead smarthost) + create smarthost (the stand-in, dry run then for real) — test delivery fails over (audit failover) ([example](command-examples.md#mail-set-route)) |
+| `set route` | unit | `routes-failover-metrics` | asserted | mail set delivery --mode provider (a dead smarthost) + create smarthost (the stand-in, dry run then for real) — test delivery fails over (audit failover) ([example](command-examples.md#mail-set-route)) |
+| `set route` | integration | `routes-failover-metrics` | asserted | mail set delivery --mode provider (a dead smarthost) + create smarthost (the stand-in, dry run then for real) — test delivery fails over (audit failover) ([example](command-examples.md#mail-set-route)) |
+| `show delivery` | cli | `direct-dkim` | asserted | mail set delivery --mode direct with DKIM (dry run, then set ([example](command-examples.md#mail-show-delivery)) |
+| `show delivery` | cli | `dkim-rotate-dsn` | asserted | mail set delivery --mode direct --dkim-domain example.net --dkim-selector ao1 --dkim-ed25519-selector ed1 (two signatures) ([example](command-examples.md#mail-show-delivery)) |
 | `show delivery` | cli | `provider-smarthost` | asserted | mail set delivery --mode provider (a smarthost stand-in |
 | `show delivery` | cli | `routes-failover-metrics` | asserted | mail set delivery --mode provider (a dead smarthost) + create smarthost (the stand-in, dry run then for real) — test delivery fails over (audit failover) |
-| `show delivery` | unit | `direct-dkim` | asserted | mail set delivery --mode direct with DKIM (dry run, then set |
-| `show delivery` | unit | `dkim-rotate-dsn` | asserted | mail set delivery --mode direct --dkim-domain example.net --dkim-selector ao1 --dkim-ed25519-selector ed1 (two signatures) |
+| `show delivery` | unit | `direct-dkim` | asserted | mail set delivery --mode direct with DKIM (dry run, then set ([example](command-examples.md#mail-show-delivery)) |
+| `show delivery` | unit | `dkim-rotate-dsn` | asserted | mail set delivery --mode direct --dkim-domain example.net --dkim-selector ao1 --dkim-ed25519-selector ed1 (two signatures) ([example](command-examples.md#mail-show-delivery)) |
 | `show delivery` | unit | `provider-smarthost` | asserted | mail set delivery --mode provider (a smarthost stand-in |
 | `show delivery` | unit | `routes-failover-metrics` | asserted | mail set delivery --mode provider (a dead smarthost) + create smarthost (the stand-in, dry run then for real) — test delivery fails over (audit failover) |
-| `show delivery` | integration | `direct-dkim` | asserted | mail set delivery --mode direct with DKIM (dry run, then set |
-| `show delivery` | integration | `dkim-rotate-dsn` | asserted | mail set delivery --mode direct --dkim-domain example.net --dkim-selector ao1 --dkim-ed25519-selector ed1 (two signatures) |
+| `show delivery` | integration | `direct-dkim` | asserted | mail set delivery --mode direct with DKIM (dry run, then set ([example](command-examples.md#mail-show-delivery)) |
+| `show delivery` | integration | `dkim-rotate-dsn` | asserted | mail set delivery --mode direct --dkim-domain example.net --dkim-selector ao1 --dkim-ed25519-selector ed1 (two signatures) ([example](command-examples.md#mail-show-delivery)) |
 | `show delivery` | integration | `provider-smarthost` | asserted | mail set delivery --mode provider (a smarthost stand-in |
 | `show delivery` | integration | `routes-failover-metrics` | asserted | mail set delivery --mode provider (a dead smarthost) + create smarthost (the stand-in, dry run then for real) — test delivery fails over (audit failover) |
-| `show dmarc-reports` | cli | `dmarc-reports` | asserted | mail show dmarc-reports adds up aggregate reports saved as XML, gzip, zip and message, counts a report once, names what does not read, shows one domain or one file, and ends with 3 when nothing is a report. |
-| `show dns` | cli | `direct-dkim` | asserted | mail set delivery --mode direct with DKIM (dry run, then set |
+| `show dmarc-reports` | cli | `dmarc-reports` | asserted | mail show dmarc-reports adds up aggregate reports saved as XML, gzip, zip and message, counts a report once, names what does not read, shows one domain or one file, and ends with 3 when nothing is a report. ([example](command-examples.md#mail-show-dmarc-reports)) |
+| `show dns` | cli | `direct-dkim` | asserted | mail set delivery --mode direct with DKIM (dry run, then set ([example](command-examples.md#mail-show-dns)) |
 | `show dns` | cli | `dkim-rotate-dsn` | asserted | mail set delivery --mode direct --dkim-domain example.net --dkim-selector ao1 --dkim-ed25519-selector ed1 (two signatures) |
 | `show dns` | cli | `dns-through-dnsm` | asserted | mail show dns, apply dns (dnsm's dry run, then --dry-run false: aoex dnsm create record against the ClouDNS stand-in — dkim and dmarc added, spf differs and is left with MAIL1011W), show dns present |
-| `show dns` | unit | `direct-dkim` | asserted | mail set delivery --mode direct with DKIM (dry run, then set |
+| `show dns` | unit | `direct-dkim` | asserted | mail set delivery --mode direct with DKIM (dry run, then set ([example](command-examples.md#mail-show-dns)) |
 | `show dns` | unit | `dkim-rotate-dsn` | asserted | mail set delivery --mode direct --dkim-domain example.net --dkim-selector ao1 --dkim-ed25519-selector ed1 (two signatures) |
 | `show dns` | unit | `dns-through-dnsm` | asserted | mail show dns, apply dns (dnsm's dry run, then --dry-run false: aoex dnsm create record against the ClouDNS stand-in — dkim and dmarc added, spf differs and is left with MAIL1011W), show dns present |
-| `show dns` | integration | `direct-dkim` | asserted | mail set delivery --mode direct with DKIM (dry run, then set |
+| `show dns` | integration | `direct-dkim` | asserted | mail set delivery --mode direct with DKIM (dry run, then set ([example](command-examples.md#mail-show-dns)) |
 | `show dns` | integration | `dkim-rotate-dsn` | asserted | mail set delivery --mode direct --dkim-domain example.net --dkim-selector ao1 --dkim-ed25519-selector ed1 (two signatures) |
 | `show dns` | integration | `dns-through-dnsm` | asserted | mail show dns, apply dns (dnsm's dry run, then --dry-run false: aoex dnsm create record against the ClouDNS stand-in — dkim and dmarc added, spf differs and is left with MAIL1011W), show dns present |
-| `show metrics` | cli | `routes-failover-metrics` | asserted | mail set delivery --mode provider (a dead smarthost) + create smarthost (the stand-in, dry run then for real) — test delivery fails over (audit failover) |
-| `show metrics` | unit | `routes-failover-metrics` | asserted | mail set delivery --mode provider (a dead smarthost) + create smarthost (the stand-in, dry run then for real) — test delivery fails over (audit failover) |
-| `show metrics` | integration | `routes-failover-metrics` | asserted | mail set delivery --mode provider (a dead smarthost) + create smarthost (the stand-in, dry run then for real) — test delivery fails over (audit failover) |
-| `show queue` | cli | `direct-dkim` | asserted | mail set delivery --mode direct with DKIM (dry run, then set |
-| `show queue` | cli | `queue-retry-drop` | asserted | mail test delivery deferred (451) and failed (550, null MX) — exit 1 with MAIL1007E |
+| `show metrics` | cli | `routes-failover-metrics` | asserted | mail set delivery --mode provider (a dead smarthost) + create smarthost (the stand-in, dry run then for real) — test delivery fails over (audit failover) ([example](command-examples.md#mail-show-metrics)) |
+| `show metrics` | unit | `routes-failover-metrics` | asserted | mail set delivery --mode provider (a dead smarthost) + create smarthost (the stand-in, dry run then for real) — test delivery fails over (audit failover) ([example](command-examples.md#mail-show-metrics)) |
+| `show metrics` | integration | `routes-failover-metrics` | asserted | mail set delivery --mode provider (a dead smarthost) + create smarthost (the stand-in, dry run then for real) — test delivery fails over (audit failover) ([example](command-examples.md#mail-show-metrics)) |
+| `show queue` | cli | `direct-dkim` | asserted | mail set delivery --mode direct with DKIM (dry run, then set ([example](command-examples.md#mail-show-queue)) |
+| `show queue` | cli | `queue-retry-drop` | asserted | mail test delivery deferred (451) and failed (550, null MX) — exit 1 with MAIL1007E ([example](command-examples.md#mail-show-queue)) |
 | `show queue` | cli | `relay-health-contract` | asserted | mail serve — /health/live, /health/ready, /health in application/health+json (pass |
-| `show queue` | unit | `direct-dkim` | asserted | mail set delivery --mode direct with DKIM (dry run, then set |
-| `show queue` | unit | `queue-retry-drop` | asserted | mail test delivery deferred (451) and failed (550, null MX) — exit 1 with MAIL1007E |
+| `show queue` | unit | `direct-dkim` | asserted | mail set delivery --mode direct with DKIM (dry run, then set ([example](command-examples.md#mail-show-queue)) |
+| `show queue` | unit | `queue-retry-drop` | asserted | mail test delivery deferred (451) and failed (550, null MX) — exit 1 with MAIL1007E ([example](command-examples.md#mail-show-queue)) |
 | `show queue` | unit | `relay-health-contract` | asserted | mail serve — /health/live, /health/ready, /health in application/health+json (pass |
-| `show queue` | integration | `direct-dkim` | asserted | mail set delivery --mode direct with DKIM (dry run, then set |
-| `show queue` | integration | `queue-retry-drop` | asserted | mail test delivery deferred (451) and failed (550, null MX) — exit 1 with MAIL1007E |
+| `show queue` | integration | `direct-dkim` | asserted | mail set delivery --mode direct with DKIM (dry run, then set ([example](command-examples.md#mail-show-queue)) |
+| `show queue` | integration | `queue-retry-drop` | asserted | mail test delivery deferred (451) and failed (550, null MX) — exit 1 with MAIL1007E ([example](command-examples.md#mail-show-queue)) |
 | `show queue` | integration | `relay-health-contract` | asserted | mail serve — /health/live, /health/ready, /health in application/health+json (pass |
 | `show queue` | stress | `relay-health-contract` | asserted | mail serve — /health/live, /health/ready, /health in application/health+json (pass |
-| `show routes` | cli | `routes-failover-metrics` | asserted | mail set delivery --mode provider (a dead smarthost) + create smarthost (the stand-in, dry run then for real) — test delivery fails over (audit failover) |
-| `show routes` | unit | `routes-failover-metrics` | asserted | mail set delivery --mode provider (a dead smarthost) + create smarthost (the stand-in, dry run then for real) — test delivery fails over (audit failover) |
-| `show routes` | integration | `routes-failover-metrics` | asserted | mail set delivery --mode provider (a dead smarthost) + create smarthost (the stand-in, dry run then for real) — test delivery fails over (audit failover) |
+| `show routes` | cli | `routes-failover-metrics` | asserted | mail set delivery --mode provider (a dead smarthost) + create smarthost (the stand-in, dry run then for real) — test delivery fails over (audit failover) ([example](command-examples.md#mail-show-routes)) |
+| `show routes` | unit | `routes-failover-metrics` | asserted | mail set delivery --mode provider (a dead smarthost) + create smarthost (the stand-in, dry run then for real) — test delivery fails over (audit failover) ([example](command-examples.md#mail-show-routes)) |
+| `show routes` | integration | `routes-failover-metrics` | asserted | mail set delivery --mode provider (a dead smarthost) + create smarthost (the stand-in, dry run then for real) — test delivery fails over (audit failover) ([example](command-examples.md#mail-show-routes)) |
 | `show status` | cli | `direct-dkim` | asserted | mail set delivery --mode direct with DKIM (dry run, then set |
-| `show status` | cli | `dkim-rotate-dsn` | exit | mail set delivery --mode direct --dkim-domain example.net --dkim-selector ao1 --dkim-ed25519-selector ed1 (two signatures) |
-| `show status` | cli | `relay-health-contract` | asserted | mail serve — /health/live, /health/ready, /health in application/health+json (pass |
+| `show status` | cli | `dkim-rotate-dsn` | exit | mail set delivery --mode direct --dkim-domain example.net --dkim-selector ao1 --dkim-ed25519-selector ed1 (two signatures) ([example](command-examples.md#mail-show-status)) |
+| `show status` | cli | `relay-health-contract` | asserted | mail serve — /health/live, /health/ready, /health in application/health+json (pass ([example](command-examples.md#mail-show-status)) |
 | `show status` | cli | `routes-failover-metrics` | exit | mail set delivery --mode provider (a dead smarthost) + create smarthost (the stand-in, dry run then for real) — test delivery fails over (audit failover) |
 | `show status` | unit | `direct-dkim` | asserted | mail set delivery --mode direct with DKIM (dry run, then set |
-| `show status` | unit | `dkim-rotate-dsn` | exit | mail set delivery --mode direct --dkim-domain example.net --dkim-selector ao1 --dkim-ed25519-selector ed1 (two signatures) |
-| `show status` | unit | `relay-health-contract` | asserted | mail serve — /health/live, /health/ready, /health in application/health+json (pass |
+| `show status` | unit | `dkim-rotate-dsn` | exit | mail set delivery --mode direct --dkim-domain example.net --dkim-selector ao1 --dkim-ed25519-selector ed1 (two signatures) ([example](command-examples.md#mail-show-status)) |
+| `show status` | unit | `relay-health-contract` | asserted | mail serve — /health/live, /health/ready, /health in application/health+json (pass ([example](command-examples.md#mail-show-status)) |
 | `show status` | unit | `routes-failover-metrics` | exit | mail set delivery --mode provider (a dead smarthost) + create smarthost (the stand-in, dry run then for real) — test delivery fails over (audit failover) |
 | `show status` | unit | `aoex-mail` `show_status_running_and_ready_only_when_the_relay_answers` | test | show status running and ready only when the relay answers |
 | `show status` | integration | `direct-dkim` | asserted | mail set delivery --mode direct with DKIM (dry run, then set |
-| `show status` | integration | `dkim-rotate-dsn` | exit | mail set delivery --mode direct --dkim-domain example.net --dkim-selector ao1 --dkim-ed25519-selector ed1 (two signatures) |
-| `show status` | integration | `relay-health-contract` | asserted | mail serve — /health/live, /health/ready, /health in application/health+json (pass |
+| `show status` | integration | `dkim-rotate-dsn` | exit | mail set delivery --mode direct --dkim-domain example.net --dkim-selector ao1 --dkim-ed25519-selector ed1 (two signatures) ([example](command-examples.md#mail-show-status)) |
+| `show status` | integration | `relay-health-contract` | asserted | mail serve — /health/live, /health/ready, /health in application/health+json (pass ([example](command-examples.md#mail-show-status)) |
 | `show status` | integration | `routes-failover-metrics` | exit | mail set delivery --mode provider (a dead smarthost) + create smarthost (the stand-in, dry run then for real) — test delivery fails over (audit failover) |
-| `show status` | stress | `relay-health-contract` | asserted | mail serve — /health/live, /health/ready, /health in application/health+json (pass |
-| `test delivery` | cli | `direct-dkim` | asserted | mail set delivery --mode direct with DKIM (dry run, then set |
+| `show status` | stress | `relay-health-contract` | asserted | mail serve — /health/live, /health/ready, /health in application/health+json (pass ([example](command-examples.md#mail-show-status)) |
+| `test delivery` | cli | `direct-dkim` | asserted | mail set delivery --mode direct with DKIM (dry run, then set ([example](command-examples.md#mail-test-delivery)) |
 | `test delivery` | cli | `dkim-rotate-dsn` | exit | mail set delivery --mode direct --dkim-domain example.net --dkim-selector ao1 --dkim-ed25519-selector ed1 (two signatures) |
-| `test delivery` | cli | `provider-smarthost` | asserted | mail set delivery --mode provider (a smarthost stand-in |
+| `test delivery` | cli | `provider-smarthost` | asserted | mail set delivery --mode provider (a smarthost stand-in ([example](command-examples.md#mail-test-delivery)) |
 | `test delivery` | cli | `queue-retry-drop` | asserted | mail test delivery deferred (451) and failed (550, null MX) — exit 1 with MAIL1007E |
-| `test delivery` | cli | `relay-health-contract` | asserted | mail serve — /health/live, /health/ready, /health in application/health+json (pass |
+| `test delivery` | cli | `relay-health-contract` | asserted | mail serve — /health/live, /health/ready, /health in application/health+json (pass ([example](command-examples.md#mail-test-delivery)) |
 | `test delivery` | cli | `routes-failover-metrics` | asserted | mail set delivery --mode provider (a dead smarthost) + create smarthost (the stand-in, dry run then for real) — test delivery fails over (audit failover) |
-| `test delivery` | unit | `direct-dkim` | asserted | mail set delivery --mode direct with DKIM (dry run, then set |
+| `test delivery` | unit | `direct-dkim` | asserted | mail set delivery --mode direct with DKIM (dry run, then set ([example](command-examples.md#mail-test-delivery)) |
 | `test delivery` | unit | `dkim-rotate-dsn` | exit | mail set delivery --mode direct --dkim-domain example.net --dkim-selector ao1 --dkim-ed25519-selector ed1 (two signatures) |
-| `test delivery` | unit | `provider-smarthost` | asserted | mail set delivery --mode provider (a smarthost stand-in |
+| `test delivery` | unit | `provider-smarthost` | asserted | mail set delivery --mode provider (a smarthost stand-in ([example](command-examples.md#mail-test-delivery)) |
 | `test delivery` | unit | `queue-retry-drop` | asserted | mail test delivery deferred (451) and failed (550, null MX) — exit 1 with MAIL1007E |
-| `test delivery` | unit | `relay-health-contract` | asserted | mail serve — /health/live, /health/ready, /health in application/health+json (pass |
+| `test delivery` | unit | `relay-health-contract` | asserted | mail serve — /health/live, /health/ready, /health in application/health+json (pass ([example](command-examples.md#mail-test-delivery)) |
 | `test delivery` | unit | `routes-failover-metrics` | asserted | mail set delivery --mode provider (a dead smarthost) + create smarthost (the stand-in, dry run then for real) — test delivery fails over (audit failover) |
-| `test delivery` | integration | `direct-dkim` | asserted | mail set delivery --mode direct with DKIM (dry run, then set |
+| `test delivery` | integration | `direct-dkim` | asserted | mail set delivery --mode direct with DKIM (dry run, then set ([example](command-examples.md#mail-test-delivery)) |
 | `test delivery` | integration | `dkim-rotate-dsn` | exit | mail set delivery --mode direct --dkim-domain example.net --dkim-selector ao1 --dkim-ed25519-selector ed1 (two signatures) |
-| `test delivery` | integration | `provider-smarthost` | asserted | mail set delivery --mode provider (a smarthost stand-in |
+| `test delivery` | integration | `provider-smarthost` | asserted | mail set delivery --mode provider (a smarthost stand-in ([example](command-examples.md#mail-test-delivery)) |
 | `test delivery` | integration | `queue-retry-drop` | asserted | mail test delivery deferred (451) and failed (550, null MX) — exit 1 with MAIL1007E |
-| `test delivery` | integration | `relay-health-contract` | asserted | mail serve — /health/live, /health/ready, /health in application/health+json (pass |
+| `test delivery` | integration | `relay-health-contract` | asserted | mail serve — /health/live, /health/ready, /health in application/health+json (pass ([example](command-examples.md#mail-test-delivery)) |
 | `test delivery` | integration | `routes-failover-metrics` | asserted | mail set delivery --mode provider (a dead smarthost) + create smarthost (the stand-in, dry run then for real) — test delivery fails over (audit failover) |
-| `test delivery` | stress | `relay-health-contract` | asserted | mail serve — /health/live, /health/ready, /health in application/health+json (pass |
+| `test delivery` | stress | `relay-health-contract` | asserted | mail serve — /health/live, /health/ready, /health in application/health+json (pass ([example](command-examples.md#mail-test-delivery)) |
 
 ## 3. Not tested yet
 
