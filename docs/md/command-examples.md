@@ -452,7 +452,7 @@ aoex mail rotate key --domain example.com --selector ao2 --algorithm ed25519
 
 Shows: `--algorithm ed25519`. Checked against the command's parameters.
 
-**A call that is refused**
+**Refused: has no DKIM signer**
 
 ```sh
 aoex mail rotate key --domain example.org --selector x1
